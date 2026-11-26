@@ -1,0 +1,3 @@
+#!/usr/bin/env sh
+# Lets you (and Claude) run `countersign-guard log`, `check`, `init` and `packs` while the plugin is enabled.
+exec node "$(dirname "$0")/../scripts/countersign-guard.mjs" "$@"
