@@ -1,7 +1,7 @@
 {
   "name": "countersign",
   "displayName": "Countersign",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Stops your coding agent from wrecking your machine or your repo: no wiping folders outside the project, no force-pushes to main without you, no secrets leaving after they're read, and a person for publishes, deploys and destructive database commands.",
   "author": { "name": "Akshit Tiwari", "url": "https://github.com/AkshitTiwarii" },
   "homepage": "https://github.com/AkshitTiwarii/countersign",
