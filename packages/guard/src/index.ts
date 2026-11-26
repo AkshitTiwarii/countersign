@@ -1,4 +1,9 @@
-export { classifyShell, splitCommands, tokenize, pathInfo, isSecretPath, isSystemPath } from "./shell";
+export { classifyShell, splitCommands, tokenize, pathInfo, isSecretPath, isSystemPath, decodeHidden, substitutions } from "./shell";
+export { findSecrets, hostAllowedFor, type SecretHit } from "./secrets";
+export { scanForInjection, scanToolDescription, isInjection, decodeTagText, type InjectionScan } from "./injection";
+export { inspectCall, inspectOutput, SHIELD_DEFAULTS, type ShieldOptions, type Finding } from "./shield";
+export { lookalikeOf, packageName } from "./typosquat";
+export { takeSnapshot, listSnapshots, restoreSnapshot, type Snapshot } from "./snapshot";
 export { actionsFor, actionsForBuiltin, actionsForMcp, parseMcpName, type Action } from "./actions";
 export { PACKS, DEFAULT_PACKS, mergePolicies, packPolicy } from "./packs";
 export { evaluate, commitRan, loadPolicy, loadSession, audit, readAudit, verifyAudit, guardHome, type GuardResult, type Verdict } from "./guard";
@@ -7,5 +12,5 @@ export { describe, reasonFor } from "./describe";
 export { readConfig, writeConfig, effectiveConfig, type GuardConfig } from "./config";
 export { askOnPhone, sendNotification, newTopic, type PhoneConfig } from "./phone";
 export { syncToCloud, toEvent, serverName } from "./cloud";
-export { preCall, postCall, type Call, type Outcome } from "./hook-core";
+export { preCall, postCall, type Call, type Outcome, type PostResult } from "./hook-core";
 export { handleGeminiHook, handleAntigravityHook, geminiTool } from "./gemini";
