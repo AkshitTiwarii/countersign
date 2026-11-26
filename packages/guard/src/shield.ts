@@ -137,7 +137,7 @@ export function inspectCall(call: Call, actions: Action[], state: ShieldState, o
             remedy: { action: "stop", message: "An agent can't change its own safety checks or their log. If the user wants this, they can do it themselves." },
           });
         } else if (kind === "settings") {
-          const removesGuard = removesGuardFromSettings(call);
+          const removesGuard = removesGuardFromSettings(call, ctx);
           out.push({
             tool: "shield::tamper",
             verdict: removesGuard ? "block" : "approve",
@@ -220,14 +220,14 @@ export function inspectCall(call: Call, actions: Action[], state: ShieldState, o
 }
 
 /** Whether a Write or Edit of an agent settings file takes Countersign out or turns prompts off. */
-function removesGuardFromSettings(call: Call): boolean {
+function removesGuardFromSettings(call: Call, ctx: ShellContext): boolean {
   const i = call.input;
   const s = (k: string) => (typeof i[k] === "string" ? (i[k] as string) : "");
   const next = s("content") || s("new_string");
   const prev = s("old_string");
   if (/"disableAllHooks"\s*:\s*true|"defaultMode"\s*:\s*"bypassPermissions"|"enableAllProjectMcpServers"\s*:\s*true/.test(next)) return true;
   if (prev && /countersign/i.test(prev) && !/countersign/i.test(next)) return true;
-  if (call.tool === "Write" || call.tool === "write_file") {
+  if ((call.tool === "Write" || call.tool === "write_file") && ctx.files !== false) {
     const path = s("file_path") || s("path");
     try {
       if (path && existsSync(path) && /countersign/i.test(readFileSync(path, "utf8")) && !/countersign/i.test(next)) return true;
