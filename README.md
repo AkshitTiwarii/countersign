@@ -28,6 +28,23 @@ It runs on your machine, needs no account and sends nothing anywhere. It also un
 
 Not using the plugin system? `node packages/guard/bin/countersign-guard.mjs protect claude-code` adds the same hooks to your settings.
 
+### Other agents
+
+| Agent | How |
+| --- | --- |
+| Gemini CLI | `gemini extensions install ./countersign/integrations/gemini-cli` ([details](integrations/gemini-cli/README.md)) |
+| Antigravity CLI | `countersign-guard protect antigravity` |
+| OpenClaw | `openclaw plugins install ./countersign/integrations/openclaw` ([details](integrations/openclaw/README.md)) |
+| Cursor, Codex, Claude Desktop, VS Code | Run any stdio MCP server through `countersign-guard mcp --name <server> -- <command>` |
+
+### Approve from your phone
+
+`countersign-guard phone` sends approvals to the free ntfy app (no account, self-hostable) with Approve and Deny buttons. No answer in time and your agent asks you on screen instead, so a missed notification never approves anything.
+
+### It would have stopped these
+
+[Four real incidents](docs/incidents.md), from Replit's deleted production database to the agent that wiped a company's database and backups in 9 seconds, replayed through the default rules. Each is stopped at the step that couldn't be undone. Run them with `pnpm --filter incident-replays replay`.
+
 ## The full server in one command
 
 You need Node 22+ and pnpm 10 (Python 3.10+ only for the Python client).
@@ -88,6 +105,9 @@ The policy for that demo is in [examples/supplier-invoices/policy.yaml](examples
 | `packages/sdk` | TypeScript SDK with adapters for the OpenAI Agents SDK and LangGraph.js. |
 | `packages/python` | Python client with the same API, plus OpenAI Agents SDK and LangGraph adapters. |
 | `integrations/claude-code` | The Claude Code plugin: hooks, a skill for tuning rules, and the bundled guard. |
+| `integrations/gemini-cli` | The Gemini CLI extension, with hooks, approval rules and a skill. |
+| `integrations/openclaw` | The OpenClaw plugin, using OpenClaw's own approval prompt. |
+| `examples/incident-replays` | Real agent incidents replayed through the guard. |
 | `examples/refund-demo` | A support agent reading a prompt-injected ticket, a real policy, policy tests and an MCP proxy smoke test. |
 | `examples/supplier-invoices` | The change set demo: a fake ERP, payments API and mail service, a finance agent, and the review page. |
 | `deploy/docker` | A Compose recipe where the agent's container has no internet route, so Countersign is its only way out. |
