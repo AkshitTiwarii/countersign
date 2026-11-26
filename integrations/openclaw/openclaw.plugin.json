@@ -1,0 +1,8 @@
+{
+  "id": "countersign",
+  "name": "Countersign",
+  "description": "Checks every tool call before it runs. Blocks what can't be undone, asks you before risky actions, and keeps a tamper-evident log.",
+  "activation": { "onStartup": true },
+  "skills": ["./skills"],
+  "configSchema": { "type": "object", "additionalProperties": false }
+}
