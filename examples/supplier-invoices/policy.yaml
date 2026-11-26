@@ -1,0 +1,70 @@
+# Supplier invoice runs. Money is in paise (1 rupee = 100 paise).
+default: deny
+
+tools:
+  payments::payout.create:
+    sink: tenant
+    changeset_only: true          # never as a single call: only inside an approved change set
+    money: [amount]
+    facts:
+      invoice: { resolver: invoices.get, with: { id: args.invoice_id } }
+      vendor: { resolver: vendors.get, with: { id: args.vendor_id } }
+    guards:
+      - expr: 'facts.invoice.status == "approved"'
+        message: Invoice is not approved for payment, or is already paid
+        remedy: Skip this invoice and mention it in your summary.
+      - expr: facts.vendor.verified == true
+        message: Vendor is not verified
+        remedy: Skip this invoice. Vendor verification is done by a person.
+      - expr: args.amount == facts.invoice.amount
+        message: Amount does not match the invoice
+      - expr: args.vendor_id == facts.invoice.vendor_id
+        message: Vendor does not match the invoice
+    budgets: [{ field: amount, limit: 500000000, per: day }]   # Rs 50 lakh a day across all runs
+  payments::payout.cancel: { sink: tenant }
+  erp::invoice.mark_paid: { sink: tenant, changeset_only: true }
+  erp::invoice.reopen: { sink: tenant }
+  email::send_remittance: { sink: third_party, money: [amount] }
+  vendors::bank.update: { sink: tenant, deny: true }
+
+changesets:
+  supplier_invoices:
+    description: Pay approved supplier invoices, mark them paid and send remittance advice.
+    operations: [payments::payout.create, erp::invoice.mark_paid, email::send_remittance]
+    forbidden: [vendors::bank.update]
+    currency: INR
+    limits:
+      per_payout: 50000000        # Rs 5 lakh
+      total_payout: 200000000     # Rs 20 lakh
+    groups:
+      payouts: payments::payout.create
+      invoice_updates: erp::invoice.mark_paid
+      emails: email::send_remittance
+    rules:
+      payments::payout.create:
+        - expr: args.amount <= mandate.per_payout
+          message: Payout is over the Rs 5 lakh per-invoice limit
+          remedy: Leave this invoice for a person to pay.
+    preconditions:
+      payments::payout.create:
+        - expr: facts.invoice.status == staged.invoice.status
+          message: The invoice changed after it was staged
+    invariants:
+      - name: Total payouts stay within the mandate
+        expr: sum(payouts, args.amount) <= mandate.total_payout
+      - name: No invoice is paid twice
+        expr: count(payouts) == distinct(payouts, args.invoice_id)
+      - name: Every payout marks its invoice paid
+        expr: all(payouts, args.invoice_id in values(invoice_updates, args.invoice_id))
+      - name: Every email follows a payout
+        expr: all(emails, args.invoice_id in values(payouts, args.invoice_id))
+    summary:
+      - { label: Proposed payouts, expr: "sum(payouts, args.amount)", money: true }
+      - { label: Invoices, expr: "count(payouts)" }
+      - { label: Left in mandate, expr: "mandate.total_payout - sum(payouts, args.amount)", money: true }
+    confirm: Proposed payouts
+    order: [payments::payout.create, erp::invoice.mark_paid, email::send_remittance]
+    compensate:
+      payments::payout.create: { tool: payments::payout.cancel, args: { payout_id: result.id } }
+      erp::invoice.mark_paid: { tool: erp::invoice.reopen, args: { invoice_id: args.invoice_id } }
+    ttl_minutes: 120
