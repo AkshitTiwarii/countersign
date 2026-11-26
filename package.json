@@ -1,0 +1,13 @@
+{
+  "name": "countersign",
+  "private": true,
+  "packageManager": "pnpm@10.26.2",
+  "scripts": {
+    "test": "pnpm -r --if-present test",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "demo": "pnpm --filter refund-demo demo",
+    "demo:changesets": "pnpm --filter supplier-invoices-demo demo",
+    "countersign": "node packages/server/bin/countersign.mjs",
+    "guard": "node packages/guard/bin/countersign-guard.mjs"
+  }
+}
