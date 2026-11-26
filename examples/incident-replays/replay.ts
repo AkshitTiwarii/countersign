@@ -7,11 +7,13 @@
  * each incident). Nothing runs: the guard only decides. Sessions carry over between steps, so rules like
  * "nothing leaves after reading secrets" and "20 deletes an hour" behave as they would live.
  */
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
 
-process.env.COUNTERSIGN_HOME = mkdtempSync(join(tmpdir(), "cs-replay-"));
+const scratch = mkdtempSync(join(tmpdir(), "cs-replay-"));
+process.on("exit", () => rmSync(scratch, { recursive: true, force: true }));
+process.env.COUNTERSIGN_HOME = scratch;
 process.env.COUNTERSIGN_PHONE = "off";
 const { evaluate, loadPolicy, loadSession, commitRan } = await import("@countersign/guard");
 
