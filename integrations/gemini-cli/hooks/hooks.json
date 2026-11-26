@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "BeforeTool": [
+      {
+        "matcher": "*",
+        "hooks": [{ "name": "countersign", "type": "command", "command": "node \"${extensionPath}/scripts/countersign-guard.mjs\" hook gemini-cli", "timeout": 620000, "description": "Countersign checks every tool call before it runs" }]
+      }
+    ],
+    "AfterTool": [
+      {
+        "matcher": "*",
+        "hooks": [{ "name": "countersign", "type": "command", "command": "node \"${extensionPath}/scripts/countersign-guard.mjs\" hook gemini-cli", "timeout": 15000, "description": "Countersign records what ran" }]
+      }
+    ]
+  }
+}
