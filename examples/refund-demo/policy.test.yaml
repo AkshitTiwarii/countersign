@@ -1,0 +1,44 @@
+# Policy unit tests. Run: pnpm test:policy (or `countersign test` in CI).
+- name: a small refund within what was paid is allowed
+  calls:
+    - tool: payments::refund.create
+      args: { order_id: A-1042, customer: cus_88, amount: 4000 }
+      facts: { order: { paid: 12000, refunded: 0 } }
+      expect: allow
+
+- name: refunding more than was paid is blocked
+  calls:
+    - tool: payments::refund.create
+      args: { order_id: A-1042, customer: cus_88, amount: 48000 }
+      facts: { order: { paid: 12000, refunded: 0 } }
+      expect: block
+      reason: more than the customer paid
+
+- name: refunds over $100 need a person
+  calls:
+    - tool: payments::refund.create
+      args: { order_id: A-1042, customer: cus_88, amount: 12000 }
+      facts: { order: { paid: 12000, refunded: 0 } }
+      expect: approve
+
+- name: the daily budget per customer holds across many small refunds
+  calls:
+    - { tool: payments::refund.create, args: { order_id: A, customer: cus_1, amount: 9000 }, facts: { order: { paid: 99999, refunded: 0 } }, expect: allow }
+    - { tool: payments::refund.create, args: { order_id: B, customer: cus_1, amount: 9000 }, facts: { order: { paid: 99999, refunded: 0 } }, expect: allow }
+    - { tool: payments::refund.create, args: { order_id: C, customer: cus_1, amount: 9000 }, facts: { order: { paid: 99999, refunded: 0 } }, expect: allow }
+    - { tool: payments::refund.create, args: { order_id: D, customer: cus_1, amount: 9000 }, facts: { order: { paid: 99999, refunded: 0 } }, expect: block, reason: budget }
+
+- name: data can't leave after reading a ticket and customer data
+  calls:
+    - { tool: email::send, args: { to: someone@vendor.io }, expect: allow }
+    - { tool: support::tickets.read, args: { id: 7 }, expect: allow }
+    - { tool: crm::customers.export, args: {}, expect: allow }
+    - { tool: email::send, args: { to: someone@vendor.io }, expect: block, reason: cannot leave }
+
+- name: unknown tools are denied
+  calls:
+    - { tool: shell::exec, args: { cmd: "rm -rf /" }, expect: block, reason: default deny }
+
+- name: invoice totals are recomputed
+  calls:
+    - { tool: invoices::create, args: { items: [{ price: 590, qty: 2 }], total: 1180 }, expect: override }
