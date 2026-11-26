@@ -1,0 +1,49 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Secrets: real env files never leave your machine. Each app ships a .env.example instead.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Build output
+.next/
+.next-*/
+dist/
+build/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Local data written by the demos and the server
+.data/
+.data-*/
+*.db
+*.db-shm
+*.db-wal
+.countersign-pins.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Editor, OS and local agent tooling
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.claude/
+.agents/
+.mcp.json
+skills-lock.json
+
+# Logs and deploy state
+*.log
+.vercel
