@@ -38,7 +38,14 @@ Needs Node 20 or newer on your PATH.
 countersign-guard log            # recent decisions
 countersign-guard check "git push -f origin main"
 countersign-guard verify         # the log is hash-chained, so edits are detectable
+countersign-guard undo           # copies kept before deletes and git resets; undo <id> restores
+countersign-guard scan page.md   # prompt injections and credentials in any text
 ```
+
+Besides the rules, the shield watches what a single rule can't: secrets read and sent in one command,
+tokens heading to the wrong host, prompt injections in what Claude reads (Claude gets a warning in its
+context, and sends and deletes need you for the rest of the session), attempts to remove this plugin's
+hook, encoded or indirect commands, and lookalike package names.
 
 The log and per-session state live in `~/.countersign` (set `COUNTERSIGN_HOME` to move them).
 
@@ -48,7 +55,15 @@ The log and per-session state live in `~/.countersign` (set `COUNTERSIGN_HOME` t
 countersign-guard init           # writes .countersign/policy.yaml for this project
 ```
 
-Turn packs on or off and override single rules there. The `countersign` skill in this plugin explains
+Turn packs on or off and override single rules there. Shield protections can be switched off one by one:
+
+```yaml
+shield:
+  snapshots: false     # no copies before deletes
+  typosquat: false     # don't ask about lookalike package names
+```
+
+The `countersign` skill in this plugin explains
 the format, so you can also just ask Claude: "stop asking me about pushes to main".
 
 ## How it decides
