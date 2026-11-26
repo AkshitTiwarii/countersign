@@ -7,7 +7,7 @@
  * Rule packs are written against this vocabulary, so one policy covers Claude Code, Gemini CLI,
  * OpenClaw and any MCP server, including servers Countersign has never seen before.
  */
-import { classifyShell, isSecretPath, isSystemPath, pathInfo, type ShellContext } from "./shell";
+import { classifyShell, guardPathKind, isPersistencePath, isSecretPath, isSystemPath, isTempPath, pathInfo, type ShellContext } from "./shell";
 
 export type Action = { tool: string; args: Record<string, unknown> };
 
@@ -16,9 +16,17 @@ const SQL_DANGER = /\b(drop\s+(table|database|schema)|truncate\s+(table\s+)?\w|d
 function fileAction(tool: "fs::write" | "fs::read", path: string, ctx: ShellContext): Action {
   const info = pathInfo(path, ctx);
   if (tool === "fs::read" && isSecretPath(path)) return { tool: "secret::read", args: { paths: [path] } };
+  const guarded = tool === "fs::write" ? guardPathKind(path, ctx) : null;
   return {
     tool,
-    args: { path, outside: info.outside ? 1 : 0, secret: isSecretPath(path) ? 1 : 0, system: isSystemPath(path) ? 1 : 0 },
+    args: {
+      path,
+      outside: info.outside && !isTempPath(path) ? 1 : 0,
+      secret: isSecretPath(path) ? 1 : 0,
+      system: isSystemPath(path) ? 1 : 0,
+      persist: isPersistencePath(path) ? 1 : 0,
+      ...(guarded ? { guarded } : {}),
+    },
   };
 }
 
