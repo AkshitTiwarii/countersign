@@ -1,0 +1,25 @@
+# Countersign server config for the Docker deployment.
+# Mounted read-only at /config/countersign.yaml; the policy is mounted next to it at /config/policy.yaml.
+server:
+  port: 7070
+  host: 0.0.0.0              # inside a container the server must listen on all interfaces
+  db: /data/countersign.db   # SQLite on the countersign-data volume
+  mode: enforce
+  # Base URL put into approval links. Set to wherever humans reach Countersign (TLS in production).
+  public_url: http://localhost:7070
+policy: ./policy.yaml        # resolved relative to this file -> /config/policy.yaml
+
+# Trusted lookups the policy can use. Only Countersign can reach these hosts (it is the only
+# container on egress-net). Replace with your real systems of record.
+resolvers:
+  orders.get:
+    url: "https://shop.example.com/api/orders/{id}"
+    headers: { Authorization: "Bearer ${SHOP_API_KEY}" }
+
+# Credential broker: Countersign performs these calls itself and injects the secret.
+# PAYMENTS_API_KEY exists only in the countersign container, never in the agent's.
+execute:
+  payments::refund.create:
+    method: POST
+    url: "https://payments.example.com/v1/refunds"
+    headers: { Authorization: "Bearer ${PAYMENTS_API_KEY}" }
