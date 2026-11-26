@@ -6,6 +6,8 @@
  *   countersign-guard check "rm -rf ~"                  what would happen to a command, without running it
  *   countersign-guard log [-n 20]                       recent decisions
  *   countersign-guard verify                            check the log hasn't been edited
+ *   countersign-guard undo [id]                         list or restore what was saved before a delete
+ *   countersign-guard scan <file|->                     look for prompt injections and credentials in text
  *   countersign-guard packs                             list the rule packs
  *   countersign-guard init                              write .countersign/policy.yaml for this project
  *   countersign-guard hook claude-code                  (used by the hook itself; reads JSON on stdin)
@@ -22,6 +24,11 @@ import { readConfig, writeConfig, effectiveConfig } from "./config";
 import { newTopic, sendNotification } from "./phone";
 import { syncToCloud, serverName } from "./cloud";
 import { runMcpGuard } from "./mcp";
+import { describeSnapshot, listSnapshots, relativeTo, restoreSnapshot } from "./snapshot";
+import { readPins, trustServer } from "./mcp-vet";
+import { scanForInjection, isInjection } from "./injection";
+import { findSecrets } from "./secrets";
+import { SHIELD_DEFAULTS } from "./shield";
 
 const c = {
   b: (s: string) => `\x1b[1m${s}\x1b[0m`,
@@ -114,14 +121,17 @@ function protect(agent: string, project: boolean, remove = false) {
   log:      countersign-guard log`);
 }
 
-function check(args: string[]) {
+function check(raw: string[]) {
+  const afterInjection = raw.includes("--after-injection");
+  const args = raw.filter((a) => a !== "--after-injection");
   const ti = args.indexOf("--tool");
   const ii = args.indexOf("--input");
   const tool = ti >= 0 ? args[ti + 1]! : "Bash";
   const skip = new Set([ti, ti + 1, ii, ii + 1].filter((i) => i >= 0 && (i === ti || i === ii || i - 1 === ti || i - 1 === ii) && (ti >= 0 || ii >= 0)));
   const input = ii >= 0 ? (JSON.parse(args[ii + 1]!) as Record<string, unknown>) : { command: args.filter((_, i) => !skip.has(i)).join(" ") };
-  const { policy, source } = loadPolicy(process.cwd());
-  const r = evaluate(policy, { tool, input, cwd: process.cwd(), session: "check", agent: "cli" }, { labels: new Set(), spent: new Map() });
+  const { policy, source, shield } = loadPolicy(process.cwd());
+  const labels = new Set(afterInjection ? ["injection"] : []);
+  const r = evaluate(policy, { tool, input, cwd: process.cwd(), session: "check", agent: "cli" }, { labels, spent: new Map() }, new Date(), shield);
   console.log(`${label(r.verdict)}  ${c.b(tool)} ${c.dim(JSON.stringify(input).slice(0, 120))}`);
   for (const a of r.actions) console.log(`  ${label(a.verdict)} ${a.tool} ${c.dim(JSON.stringify(a.args).slice(0, 100))}`);
   for (const why of r.reasons) console.log(`  ${c.dim("·")} ${why}`);
@@ -181,7 +191,54 @@ async function main() {
       console.log(v.ok ? `${c.ok("Log intact.")} ${v.count} entries.` : `${c.bad("Log was edited")} at entry ${v.brokenAt}.`);
       return process.exit(v.ok ? 0 : 1);
     }
+    case "undo": {
+      const snaps = listSnapshots();
+      if (!args[0]) {
+        if (!snaps.length) return console.log(c.dim("Nothing to undo. Copies are kept for 7 days whenever an agent deletes files or throws away git changes."));
+        console.log(`${c.b("Saved before an agent deleted or discarded something")} ${c.dim("(newest first)")}\n`);
+        for (const s of snaps.slice(0, 20)) {
+          const t = new Date(s.ts).toISOString().replace("T", " ").slice(0, 16);
+          console.log(`  ${c.b(s.id)}  ${c.dim(t)}  ${s.agent}  ${describeSnapshot(s)}`);
+          console.log(`  ${" ".repeat(s.id.length)}  ${c.dim(s.what)}`);
+          for (const it of s.items.slice(0, 3)) console.log(`  ${" ".repeat(s.id.length)}  ${c.dim("·")} ${relativeTo(it.orig, process.cwd())}`);
+          if (s.skipped.length) console.log(`  ${" ".repeat(s.id.length)}  ${c.warn("not saved (too large or a pattern):")} ${s.skipped.slice(0, 3).join(", ")}`);
+        }
+        return console.log(`\nRestore one with: countersign-guard undo <id>`);
+      }
+      const r = restoreSnapshot(args[0] === "--last" ? (snaps[0]?.id ?? "") : args[0]);
+      console.log(r.restored.length ? `${c.ok("Restored")} ${r.restored.length} ${r.restored.length === 1 ? "item" : "items"}:` : c.warn("Nothing was restored."));
+      for (const p of r.restored.slice(0, 20)) console.log(`  ${relativeTo(p, process.cwd())}`);
+      for (const n of r.notes) console.log(`  ${c.warn("!")} ${n}`);
+      return;
+    }
+    case "scan": {
+      const src = args[0];
+      if (!src) throw new Error("usage: countersign-guard scan <file> (or - for stdin)");
+      const text = src === "-" ? await readStdin() : readFileSync(src, "utf8");
+      const inj = scanForInjection(text);
+      const keys = findSecrets(text);
+      if (isInjection(inj)) {
+        console.log(`${c.bad("Prompt injection")} (score ${inj.score}):`);
+        for (const s of inj.signals) console.log(`  ${c.dim("·")} ${s}`);
+        if (inj.hidden) console.log(`  ${c.dim("hidden text:")} ${inj.hidden}`);
+      } else if (inj.signals.length) console.log(`${c.warn("Some injection signals")} (score ${inj.score}, below the line): ${inj.signals.join("; ")}`);
+      if (keys.length) {
+        console.log(`${c.bad("Credentials")}:`);
+        for (const k of keys) console.log(`  ${c.dim("·")} ${k.kind}: ${k.preview}`);
+      }
+      if (!inj.signals.length && !keys.length) console.log(c.ok("Clean: no injection signals or credentials found."));
+      return process.exit(isInjection(inj) || keys.length ? 1 : 0);
+    }
     case "mcp": {
+      if (args[0] === "trust") {
+        if (!args[1]) throw new Error("usage: countersign-guard mcp trust <server-name>");
+        return console.log(trustServer(args[1]) ? `${c.ok("Trusted.")} ${args[1]}'s current tools are accepted the next time it starts.` : `No pinned tools for ${args[1]}.`);
+      }
+      if (args[0] === "pins") {
+        const p = readPins(args[1] ?? "");
+        if (!p) return console.log(`No pinned tools for ${args[1] ?? "(name)"}.`);
+        return console.log(`${c.b(p.server)} since ${new Date(p.first_seen).toISOString().slice(0, 10)}: ${Object.keys(p.tools).join(", ")}`);
+      }
       const sep = args.indexOf("--");
       const ni = args.indexOf("--name");
       if (sep < 0 || !args[sep + 1]) throw new Error('usage: countersign-guard mcp --name <server> -- <command> [args...]');
@@ -251,7 +308,13 @@ async function main() {
       console.log(`policy:    ${loadPolicy(process.cwd()).source}
 data:      ${guardHome()}
 dashboard: ${cfg.cloud ? `${cfg.cloud.url} as ${serverName()}` : "not connected (optional: countersign-guard login)"}
-phone:     ${cfg.phone ? `on, via ${cfg.phone.server}, waits ${cfg.phone.wait_seconds}s` : "off (optional: countersign-guard phone)"}`);
+phone:     ${cfg.phone ? `on, via ${cfg.phone.server}, waits ${cfg.phone.wait_seconds}s` : "off (optional: countersign-guard phone)"}
+shield:    ${(() => {
+        const s = loadPolicy(process.cwd()).shield;
+        const off = Object.keys(SHIELD_DEFAULTS).filter((k) => !s[k as keyof typeof s]);
+        return off.length ? `on, except ${off.join(", ")}` : "on (exfiltration, secrets, tamper, typosquats, injection, circuit breaker, undo)";
+      })()}
+undo:      ${listSnapshots().length} saved copies (countersign-guard undo)`);
       return;
     }
     case "packs":
@@ -272,6 +335,9 @@ phone:     ${cfg.phone ? `on, via ${cfg.phone.server}, waits ${cfg.phone.wait_se
   check "<command>"                  what would happen, without running it
   log [-n 20]                        recent decisions
   verify                             check the log hasn't been edited
+  undo [id | --last]                 list or restore what was saved before an agent deleted something
+  scan <file | ->                    look for prompt injections and credentials in text
+  mcp trust <server>                 accept an MCP server's tools again after they changed
   packs                              list the rule packs
   init                               write .countersign/policy.yaml
   mcp --name <server> -- <command>   wrap any stdio MCP server (Claude Desktop, Cursor, Gemini CLI, Codex)
