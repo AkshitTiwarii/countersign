@@ -108,7 +108,8 @@ export function tokenize(src: string): string[] {
 
 const base = (p: string) => p.replace(/\\/g, "/").split("/").pop()!.toLowerCase().replace(/\.exe$/, "");
 
-export type ShellContext = { cwd: string; home?: string };
+/** `files: false` is a sandbox: nothing on disk is read (no scripts, package.json or existence checks), for hosted checks. */
+export type ShellContext = { cwd: string; home?: string; files?: boolean };
 
 /** Where a path points, relative to the project. */
 export function pathInfo(raw: string, ctx: ShellContext) {
@@ -169,7 +170,7 @@ export function notableWrite(path: string, ctx: ShellContext): Action | null {
   const persist = isPersistencePath(path);
   if (!guarded && !system && !secret && !persist) return null;
   // Creating a new .env from the shell is ordinary setup; overwriting one that has real values is not.
-  if (secret && !guarded && !system && !persist && !existsSync(isAbsolute(path) ? path : join(ctx.cwd, path))) return null;
+  if (secret && !guarded && !system && !persist && ctx.files !== false && !existsSync(isAbsolute(path) ? path : join(ctx.cwd, path))) return null;
   return { tool: "fs::write", args: { path, outside: pathInfo(path, ctx).outside ? 1 : 0, secret: secret ? 1 : 0, system: system ? 1 : 0, persist: persist ? 1 : 0, ...(guarded ? { guarded } : {}), via: "shell" } };
 }
 
@@ -357,7 +358,8 @@ function specsAfter(args: string[], from: number): string[] {
   return out;
 }
 
-function packageActions(prog: string, args: string[], cwd: string): Action[] {
+function packageActions(prog: string, args: string[], ctx: ShellContext): Action[] {
+  const cwd = ctx.cwd;
   const line = args.join(" ");
   const sub = args.find((a) => !a.startsWith("-")) ?? "";
   const at = args.indexOf(sub);
@@ -372,7 +374,7 @@ function packageActions(prog: string, args: string[], cwd: string): Action[] {
   } else if (["pip", "pip3"].includes(prog) && sub === "install") {
     const specs = specsAfter(args, at + 1);
     const ri = args.findIndex((a) => a === "-r" || a === "--requirement");
-    if (ri >= 0) specs.push(...requirements(args[ri + 1] ?? "", cwd));
+    if (ri >= 0 && ctx.files !== false) specs.push(...requirements(args[ri + 1] ?? "", cwd));
     out.push(installAction("pypi", "install", specs, line));
   } else if (prog === "uv") {
     if (sub === "pip" && args[at + 1] === "install") out.push(installAction("pypi", "install", specsAfter(args, at + 2), line));
@@ -457,7 +459,7 @@ function classifyWords(tokens: string[], ctx: ShellContext, depth: number): Acti
       const i = t.findIndex((x) => /^-(c|command)$/i.test(x));
       if (i >= 0) return classifyShell(t.slice(i + 1).join(" "), ctx, depth + 1);
       const f = t.findIndex((x) => /^-(f|file)$/i.test(x));
-      const script = f >= 0 && t[f + 1] ? readScript(t[f + 1]!, ctx.cwd) : null;
+      const script = f >= 0 && t[f + 1] && ctx.files !== false ? readScript(t[f + 1]!, ctx.cwd) : null;
       if (script) return classifyShell(script.text, ctx, depth + 1);
     }
     break;
@@ -481,24 +483,24 @@ function classifyWords(tokens: string[], ctx: ShellContext, depth: number): Acti
     const ci = args.findIndex((a) => interp.test(a));
     const code = ci >= 0 ? args[ci + 1] : undefined;
     const file = ci < 0 ? args.find((a) => !a.startsWith("-") && /\.\w+$/.test(a)) : undefined;
-    const script = file ? readScript(file, ctx.cwd) : null;
+    const script = file && ctx.files !== false ? readScript(file, ctx.cwd) : null;
     if (code) out.push(...scanCode(code, codeHooks(ctx, depth)));
     else if (script) out.push(...scanCode(script.text, codeHooks(ctx, depth)));
-    if (args[0] === "-m" && /^pip3?$/.test(args[1] ?? "")) out.push(...packageActions("pip", args.slice(2), ctx.cwd));
+    if (args[0] === "-m" && /^pip3?$/.test(args[1] ?? "")) out.push(...packageActions("pip", args.slice(2), ctx));
   }
   if (["bash", "sh", "zsh", "dash", "source", "."].includes(prog) && depth < 3) {
     const file = args.find((a) => !a.startsWith("-"));
-    const script = file ? readScript(file, ctx.cwd) : null;
+    const script = file && ctx.files !== false ? readScript(file, ctx.cwd) : null;
     if (script) out.push(...classifyShell(script.text, ctx, depth + 1).filter((a) => a.tool !== "shell::exec"));
   }
   // npm run build, pnpm clean, yarn deploy: the script's real command comes from package.json.
   if (["npm", "pnpm", "yarn", "bun"].includes(prog) && depth < 3) {
     const sub = operands[0] ?? "";
     const name = ["run", "run-script"].includes(sub) ? operands[1] : prog !== "npm" && !["install", "i", "add", "remove", "exec", "dlx", "x", "create", "init", "test", "publish"].includes(sub) ? sub : sub === "test" ? "test" : undefined;
-    const script = name ? packageScript(name, ctx.cwd) : null;
+    const script = name && ctx.files !== false ? packageScript(name, ctx.cwd) : null;
     if (script) out.push(...classifyShell(script, ctx, depth + 1).filter((a) => a.tool !== "shell::exec"));
   }
-  out.push(...packageActions(prog, args, ctx.cwd));
+  out.push(...packageActions(prog, args, ctx));
   const persist = persistenceAction(prog, args, args.join(" "));
   if (persist) out.push(persist);
 
