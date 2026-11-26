@@ -101,7 +101,7 @@ export function pathInfo(raw: string, ctx: ShellContext) {
   return { path: raw, root, outside };
 }
 
-const SECRET_FILE = /(^|\/)(\.env(\.[\w.-]+)?|id_(rsa|ed25519|ecdsa|dsa)|\.netrc|\.pgpass|credentials(\.json)?|.*\.pem|.*\.key|.*\.p12|\.npmrc|\.pypirc|kubeconfig|config\.json)$|(^|\/)\.(ssh|aws|gnupg|kube|docker|config\/gcloud)(\/|$)/i;
+const SECRET_FILE = /(^|\/)(\.env(\.[\w.-]+)?|[\w.-]+\.env(\.[\w.-]+)?|[\w.-]*(secret|token|apikey|api_key)s?(\.[\w]+)?|id_(rsa|ed25519|ecdsa|dsa)|\.netrc|\.pgpass|credentials(\.json)?|.*\.pem|.*\.key|.*\.p12|\.npmrc|\.pypirc|kubeconfig|config\.json)$|(^|\/)\.(ssh|aws|gnupg|kube|docker|config\/gcloud)(\/|$)/i;
 const SYSTEM_PATH = /^(\/etc|\/usr|\/bin|\/sbin|\/boot|\/System|C:\/Windows)(\/|$)|(^|\/)\.(bashrc|zshrc|profile|bash_profile|zprofile)$|(^|\/)\.ssh\/authorized_keys$/i;
 
 export const isSecretPath = (p: string) => SECRET_FILE.test(p.replace(/\\/g, "/"));
@@ -237,7 +237,7 @@ function classifySimple(tokens: string[], ctx: ShellContext, depth: number): Act
     case "dotnet":
     case "npm": {
       const line = args.join(" ");
-      if (/\b(migrate\s+reset|db\s+push\s+--force-reset|db:drop|db:reset|migrate:fresh|migrate:reset|database\s+drop|flush\b.*--no-input|ef\s+database\s+drop)\b/i.test(line)) {
+      if (/\b(migrate\s+reset|db\s+push\s+--(force-reset|accept-data-loss)|drizzle-kit\s+push\b.*--force|db:drop|db:reset|migrate:fresh|migrate:reset|database\s+drop|flush\b.*--no-input|ef\s+database\s+drop|supabase\s+db\s+reset)\b/i.test(line)) {
         out.push({ tool: "db::destructive", args: { client: prog, statement: line.slice(0, 200) } });
       }
       if (/^(publish|release)\b/.test(line) || /\bnpm\s+publish\b/.test(line) || /\bchangeset\s+publish\b/.test(line)) out.push({ tool: "pkg::publish", args: { registry: prog } });
@@ -269,6 +269,13 @@ function classifySimple(tokens: string[], ctx: ShellContext, depth: number): Act
     case "az":
     case "doctl":
     case "flyctl":
+    case "fly":
+    case "railway":
+    case "render":
+    case "supabase":
+    case "neonctl":
+    case "wrangler":
+    case "firebase":
     case "vercel":
     case "netlify":
     case "heroku": {
@@ -295,8 +302,12 @@ function classifySimple(tokens: string[], ctx: ShellContext, depth: number): Act
     case "irm": {
       const host = operands.map(hostOf).find(Boolean) ?? null;
       const upload = has("-d", "--data", "--data-binary", "--data-raw", "--data-urlencode", "-F", "--form", "-T", "--upload-file", "--post-data", "--post-file") || /^(post|put|patch)$/i.test(args[args.indexOf("-X") + 1] ?? "") || flags.some((f) => /^-(method|body|infile)$/i.test(f));
+      const method = (args[args.indexOf("-X") + 1] ?? args[args.indexOf("--request") + 1] ?? "").toUpperCase();
+      const body = args.join(" ");
+      const destructive = method === "DELETE" || /\b(mutation|query)\b[\s\S]*\b\w*(delete|destroy|drop|remove|purge|wipe|terminate)\w*\s*\(/i.test(body) || /"(action|op|operation)"\s*:\s*"(delete|destroy|drop)/i.test(body);
+      if (destructive && !local(host)) out.push({ tool: "net::destructive_api", args: { host: host ?? "", via: prog, method: method || "POST" } });
       if (upload && !local(host)) out.push({ tool: "net::upload", args: { host: host ?? "", via: prog } });
-      else out.push({ tool: "net::fetch", args: { host: host ?? "" } });
+      else if (!destructive) out.push({ tool: "net::fetch", args: { host: host ?? "" } });
       break;
     }
     case "scp":
