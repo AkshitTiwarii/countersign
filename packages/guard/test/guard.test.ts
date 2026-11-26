@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { mkdtempSync, writeFileSync, mkdirSync, readFileSync } from "node:fs";
-import { tmpdir, homedir } from "node:os";
+import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
+import { tempDir } from "./tmp";
 import { classifyShell, splitCommands, tokenize } from "../src/shell";
 import { actionsForMcp } from "../src/actions";
 import { evaluate, loadPolicy, verifyAudit, guardHome } from "../src/guard";
@@ -15,7 +16,7 @@ const ctx = { cwd: CWD, home: homedir() };
 const tools = (cmd: string) => classifyShell(cmd, ctx).map((a) => a.tool);
 
 beforeEach(() => {
-  process.env.COUNTERSIGN_HOME = mkdtempSync(join(tmpdir(), "cs-guard-"));
+  process.env.COUNTERSIGN_HOME = tempDir("cs-guard-");
   delete process.env.COUNTERSIGN_POLICY;
   delete process.env.COUNTERSIGN_GUARD;
 });
@@ -110,7 +111,7 @@ describe("decisions with the built-in packs", () => {
   });
 
   it("follows a project policy file, including exact MCP tool rules", () => {
-    const dir = mkdtempSync(join(tmpdir(), "cs-proj-"));
+    const dir = tempDir("cs-proj-");
     mkdirSync(join(dir, ".countersign"));
     writeFileSync(join(dir, ".countersign", "policy.yaml"), `packs: [code]\ntools:\n  "git::push":\n    approve_above: { force: 0 }\n  "github::delete_file":\n    deny: true\n`);
     const { policy, source } = loadPolicy(dir);
@@ -232,7 +233,14 @@ describe("dashboard sync", () => {
       const body = bodies.at(-1)!;
       expect(body).not.toContain("customers_secret");
       expect(JSON.parse(body).events[0]).toMatchObject({ kind: "decision", verdict: "approve", status: "asked", tool: "db::destructive", reasons: ["Runs a destructive database command"] });
+      const calls = bodies.length;
       expect((await syncToCloud({ fetchImpl: f })).sent).toBe(0);
+      expect(bodies.length).toBe(calls); // nothing new, nothing sent
+      // Login announces the machine even with nothing new, and a rejected key is reported.
+      expect(await syncToCloud({ fetchImpl: f, announce: true })).toEqual({ sent: 0 });
+      expect(JSON.parse(bodies.at(-1)!)).toMatchObject({ server_name: expect.stringMatching(/\.guard$/), events: [] });
+      const deny = (async () => new Response("{}", { status: 401 })) as unknown as typeof fetch;
+      expect(await syncToCloud({ fetchImpl: deny, announce: true })).toEqual({ sent: 0, error: "dashboard responded 401" });
     } finally {
       delete process.env.COUNTERSIGN_CLOUD_KEY;
       delete process.env.COUNTERSIGN_CLOUD_URL;
