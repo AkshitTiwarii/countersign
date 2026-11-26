@@ -1,0 +1,12 @@
+{
+  "name": "countersign",
+  "description": "Countersign: safety for AI agents that act on your machine and your accounts.",
+  "owner": { "name": "Akshit Tiwari", "url": "https://github.com/AkshitTiwarii" },
+  "plugins": [
+    {
+      "name": "countersign",
+      "source": "./integrations/claude-code",
+      "description": "Blocks destructive commands, asks before force-pushes, publishes and deploys, and keeps secrets from leaving the machine."
+    }
+  ]
+}
