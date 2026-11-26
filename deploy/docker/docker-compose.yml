@@ -1,0 +1,103 @@
+# Countersign as the agent's ONLY way out of its network.
+#
+#   agent  ──agent-net (internal, no egress)──>  countersign  ──egress-net──>  upstream APIs
+#
+# Run from the repo root:
+#   docker compose -f deploy/docker/docker-compose.yml up --build -d countersign
+#   docker compose -f deploy/docker/docker-compose.yml run --rm agent
+#
+# Secrets come from deploy/docker/.env (see .env.example). The dev defaults below exist only so the
+# demo starts out of the box; never use them for anything real.
+name: countersign
+
+x-hardening: &hardening
+  read_only: true
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+  init: true
+  restart: unless-stopped
+
+networks:
+  # The agent's network. `internal: true` means Docker gives it no route to the outside world:
+  # containers here can talk only to other containers on agent-net.
+  agent-net:
+    internal: true
+  # Normal bridge network with outbound internet. Only Countersign joins it.
+  egress-net: {}
+  # Database network, also internal; only Countersign and Postgres join it (postgres profile).
+  db-net:
+    internal: true
+
+volumes:
+  countersign-data: {}
+  postgres-data: {}
+
+services:
+  countersign:
+    <<: *hardening
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    image: countersign:local
+    networks: [agent-net, egress-net, db-net]
+    # Publish to the host's loopback only, for approvers and admin CLI. Put a TLS proxy in front in production.
+    ports: ["127.0.0.1:7070:7070"]
+    environment:
+      COUNTERSIGN_AGENT_TOKEN: ${COUNTERSIGN_AGENT_TOKEN:-dev-agent-token-change-me}
+      COUNTERSIGN_ADMIN_TOKEN: ${COUNTERSIGN_ADMIN_TOKEN:-dev-admin-token-change-me}
+      COUNTERSIGN_SECRET: ${COUNTERSIGN_SECRET:-dev-hmac-secret-change-me-please}
+      # Upstream credentials: injected by Countersign into execute/resolver calls. The agent never has them.
+      PAYMENTS_API_KEY: ${PAYMENTS_API_KEY:-sk_test_placeholder_not_real}
+      SHOP_API_KEY: ${SHOP_API_KEY:-shop_placeholder_not_real}
+      # To use the Postgres store instead of SQLite, enable the postgres profile and set:
+      # COUNTERSIGN_DB_URL: postgres://countersign:${POSTGRES_PASSWORD}@postgres:5432/countersign
+    # File-based secrets also work: anything under /run/secrets is exported as an upper-cased env var.
+    # secrets: [payments_api_key]
+    volumes:
+      - countersign-data:/data
+      - ./countersign.yaml:/config/countersign.yaml:ro
+      - ../../examples/refund-demo/policy.yaml:/config/policy.yaml:ro
+    tmpfs: ["/tmp"]
+
+  agent:
+    <<: *hardening
+    image: node:22-slim
+    user: "node"
+    restart: "no"
+    # ONLY agent-net: it can reach `countersign` and nothing else.
+    networks: [agent-net]
+    depends_on:
+      countersign: { condition: service_healthy }
+    # The agent's whole environment: where Countersign is, and its own revocable token. No upstream keys.
+    environment:
+      COUNTERSIGN_URL: http://countersign:7070
+      COUNTERSIGN_AGENT_TOKEN: ${COUNTERSIGN_AGENT_TOKEN:-dev-agent-token-change-me}
+    volumes:
+      - ./agent:/agent:ro
+    tmpfs: ["/tmp"]
+    working_dir: /agent
+    command: ["node", "/agent/agent.mjs"]
+
+  # Optional Postgres store (profile-gated). Nothing depends on it.
+  #   docker compose -f deploy/docker/docker-compose.yml --profile postgres up -d
+  postgres:
+    profiles: ["postgres"]
+    image: postgres:17-alpine
+    networks: [db-net]
+    environment:
+      POSTGRES_USER: countersign
+      POSTGRES_DB: countersign
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev-postgres-password-change-me}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U countersign -d countersign"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+# secrets:
+#   payments_api_key:
+#     file: ./secrets/payments_api_key   # -> PAYMENTS_API_KEY inside countersign only
