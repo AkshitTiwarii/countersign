@@ -1,0 +1,20 @@
+# Build-context filter for deploy/docker/Dockerfile (BuildKit picks up <Dockerfile>.dockerignore).
+# Kept next to the Dockerfile so it does not affect any other image built from the repo root.
+**/node_modules
+**/.next
+**/dist
+**/coverage
+**/.data
+**/*.db
+**/*.db-*
+**/.env
+**/.env.*
+!**/.env.example
+.git
+.agents
+.claude
+.mcp.json
+docs
+apps/web/*
+!apps/web/package.json
+**/*.log
