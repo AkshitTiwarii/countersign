@@ -1,0 +1,30 @@
+{
+  "name": "@countersign/guard",
+  "version": "0.1.0",
+  "description": "Local guard for AI agents on your machine: stops destructive commands, secret leaks and risky pushes in Claude Code and other agents.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "countersign-guard": "./bin/countersign-guard.mjs"
+  },
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "bundle": "node scripts/bundle.mjs"
+  },
+  "dependencies": {
+    "@countersign/core": "workspace:*",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.25.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
