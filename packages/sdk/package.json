@@ -1,0 +1,26 @@
+{
+  "name": "@countersign/sdk",
+  "version": "0.1.0",
+  "description": "Wrap any agent tool so every call is checked by Countersign before it runs.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./openai-agents": "./src/adapters/openai-agents.ts",
+    "./langgraph": "./src/adapters/langgraph.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --import ../server/node_modules/tsx/dist/esm/index.mjs --test \"test/*.test.ts\""
+  },
+  "devDependencies": {
+    "@langchain/core": "^1.5.1",
+    "@langchain/langgraph": "^1.7.5",
+    "@openai/agents": "^0.22.0",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "zod": "^4.6.7"
+  }
+}
