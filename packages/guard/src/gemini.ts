@@ -17,6 +17,7 @@ type GeminiInput = {
   tool_name?: string;
   tool_input?: Record<string, unknown>;
   mcp_context?: { server_name?: string; tool_name?: string };
+  tool_response?: unknown;
 };
 
 /** Map Gemini tool names to the shared ones (MCP tools become mcp__server__tool). */
@@ -37,8 +38,11 @@ export async function handleGeminiHook(raw: string): Promise<HookOutput> {
   const cwd = typeof input.dir_path === "string" ? input.dir_path : i.cwd ?? process.cwd();
   const call = { tool: geminiTool(i), input, cwd, session: i.session_id ?? "default", agent: "gemini-cli" };
   if (i.hook_event_name === "AfterTool") {
-    postCall(call);
-    return { stdout: JSON.stringify({ decision: "allow" }), exitCode: 0 };
+    const r = await postCall(call, i.tool_response);
+    return {
+      stdout: JSON.stringify(r.warning ? { decision: "allow", systemMessage: r.warning, hookSpecificOutput: { hookEventName: "AfterTool", additionalContext: r.warning } } : { decision: "allow" }),
+      exitCode: 0,
+    };
   }
   const o = await preCall(call, { canAsk: false });
   // Gemini fails open on unparseable output, so always answer with valid JSON.
@@ -46,7 +50,7 @@ export async function handleGeminiHook(raw: string): Promise<HookOutput> {
   return { stdout: JSON.stringify({ decision: "allow" }), exitCode: 0 };
 }
 
-type AgyInput = { conversationId?: string; workspacePaths?: string[]; toolCall?: { name?: string; args?: Record<string, unknown> } };
+type AgyInput = { conversationId?: string; workspacePaths?: string[]; toolCall?: { name?: string; args?: Record<string, unknown>; result?: unknown; output?: unknown }; toolResult?: unknown; result?: unknown };
 
 const AGY_TOOLS: Record<string, string> = {
   run_command: "Bash",
@@ -85,8 +89,8 @@ export async function handleAntigravityHook(raw: string, event: "pre" | "post"):
     agent: "antigravity",
   };
   if (event === "post") {
-    postCall(call);
-    return { stdout: "", exitCode: 0 };
+    const r = await postCall(call, i.toolCall?.result ?? i.toolCall?.output ?? i.toolResult ?? i.result);
+    return { stdout: r.warning ? JSON.stringify({ decision: "allow", reason: r.warning, additionalContext: r.warning }) : "", exitCode: 0 };
   }
   const o = await preCall(call, { canAsk: true });
   if (o.kind === "silent") return { stdout: "", exitCode: 0 };
