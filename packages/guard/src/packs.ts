@@ -30,9 +30,12 @@ export const PACKS: Record<string, Pack> = {
         },
         "fs::write": {
           guards: [{ expr: "args.system == 0", message: "Changing system files or shell startup files", remedy: "Don't change files outside the project that run on login. Tell the user what to change instead." }],
-          approve_above: { secret: 0, outside: 0 },
+          approve_above: { secret: 0, outside: 0, persist: 0 },
         },
         "fs::permissions": ask,
+        "secret::commit": ask,
+        "exec::obfuscated": ask,
+        "sys::persistence": ask,
         "secret::read": {},
         "net::upload": { sink: "third_party" },
         "net::destructive_api": { approve: "always", sink: "third_party" },
