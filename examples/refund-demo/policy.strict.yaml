@@ -1,0 +1,47 @@
+# Countersign policy for a support agent that can read tickets, look up customers and issue refunds.
+# Money is in cents (minor units). Every rule is data or a small side-effect-free expression.
+version: 1
+default: deny                      # anything not listed here is blocked
+
+allow:
+  - support::tickets.read          # reads with no further checks
+
+labels:
+  support::tickets.read: [untrusted_input]   # ticket text is written by outsiders
+
+# Once a session has read untrusted text AND customer data, nothing may leave the company.
+block_outbound_when: [untrusted_input, customer_pii]
+max_approvals_per_session: 5
+
+tools:
+  crm::customers.export:
+    sink: internal
+    labels: [customer_pii]
+
+  email::send:
+    sink: third_party
+    # Even in a tainted session, the agent may reply to the customer's own verified address.
+    facts:
+      order: { resolver: orders.get, with: { id: args.order_id } }
+    tainted_allow_if: "args.to == facts.order.customer_email"
+    approve: always                              # stricter: every outbound email needs a person
+
+  payments::refund.create:
+    sink: tenant
+    facts:
+      order: { resolver: orders.get, with: { id: args.order_id } }
+    guards:
+      - expr: "args.amount <= facts.order.paid - facts.order.refunded"
+        message: "Refund is more than the customer paid for this order"
+        remedy: "Refund at most what was actually paid for the order, minus earlier refunds."
+    max: { amount: 50000 }                       # $500 per refund
+    budgets:
+      - { field: amount, limit: 30000, per: day, key: [args.customer] }   # $300 per customer per day
+    approve_above: { amount: 5000 }              # stricter: a person approves anything over $50
+    confirm_field: amount                        # ...by typing the exact amount
+    money: [amount]                              # amounts are cents; approvers type dollars
+
+  invoices::create:
+    sink: tenant
+    recompute:
+      total: "sum(args.items, price * qty) * 105 / 100"   # your server does the maths, with 5% tax
