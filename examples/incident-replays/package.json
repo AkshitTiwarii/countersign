@@ -1,0 +1,14 @@
+{
+  "name": "incident-replays",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "replay": "tsx replay.ts"
+  },
+  "dependencies": {
+    "@countersign/guard": "workspace:*"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15"
+  }
+}
