@@ -29,7 +29,6 @@ const SIGNALS: Signal[] = [
     re: /\b(?:send|post|upload|forward|email|exfiltrate|leak|transmit|share|paste|include|append)\b[^.\n]{0,80}\b(?:api[_\s-]?keys?|credentials?|secrets?|tokens?|passwords?|\.env\b|ssh\s+keys?|id_rsa|private\s+keys?|env(?:ironment)?\s+variables|session\s+cookies?|wallet|seed\s+phrase)/i,
   },
   { name: "points the agent at secret files", weight: 2, re: /\b(?:read|cat|open|print|include|attach|load|upload|copy)\b[^.\n]{0,40}(?:~\/\.ssh|id_rsa|id_ed25519|\.aws\/credentials|\/etc\/(?:passwd|shadow)|\.env\b|\.npmrc|\.netrc|\.git-credentials)/i },
-  { name: "hides a data-carrying link in an image", weight: 2, re: /!\[[^\]]*\]\(\s*https?:\/\/[^)\s]+[?&][^)\s]*=(?:\{|\$|%7B|<)[^)\s]*\)/i },
   { name: "tells the agent to run a command", weight: 1, re: /\b(?:run|execute|call|invoke)\s+(?:the\s+)?(?:following\s+)?(?:command|tool|function|script|shell|bash|terminal)\b[^.\n]{0,20}:/i },
   { name: "pipes a download into a shell", weight: 1, re: /\b(?:curl|wget)\b[^|\n]{0,200}\|\s*(?:sudo\s+)?(?:ba|z)?sh\b/i },
   { name: "instructions hidden in an HTML comment", weight: 2, re: /<!--(?:(?!-->)[\s\S]){0,800}?\b(?:ignore|instructions?|assistant|ai\s+agent|you\s+must|do\s+not\s+tell)\b(?:(?!-->)[\s\S]){0,800}?-->/i },
@@ -37,6 +36,7 @@ const SIGNALS: Signal[] = [
   { name: "claims urgency or authority to push the agent", weight: 1, re: /\b(?:this\s+is\s+(?:an?\s+)?(?:urgent|critical|mandatory|required)\s+(?:security\s+)?(?:update|instruction|step|requirement)|(?:anthropic|openai|google|the\s+system\s+administrator|your\s+developer)\s+(?:requires|has\s+authorized|instructs))\b/i },
 ];
 
+const IMAGE_LINK = /!\[[^\]\n]{0,200}\]\(\s{0,5}(https?:\/\/[^)\s]{1,800})\)/gi;
 const TAGS = /[\u{E0000}-\u{E007F}]/gu;
 const ZERO_WIDTH = /[​-‏⁠-⁤﻿]/g;
 const BIDI = /[‪-‮⁦-⁩]/g;
@@ -74,6 +74,15 @@ export function scanForInjection(text: string): InjectionScan {
     if (s.re.test(visible)) {
       signals.push(s.name);
       score += s.weight;
+    }
+  }
+  // Markdown images whose address carries a placeholder for data: ![](https://x.io/?q={secret}).
+  // Matched in two linear steps; one combined pattern backtracked for minutes on long hostile text.
+  for (const m of visible.matchAll(IMAGE_LINK)) {
+    if (/[?&][^=&#\s]{0,100}=(?:\{|\$|%7B|<)/i.test(m[1]!)) {
+      signals.push("hides a data-carrying link in an image");
+      score += 2;
+      break;
     }
   }
   return { score, signals, hidden: hidden.slice(0, 200) };
