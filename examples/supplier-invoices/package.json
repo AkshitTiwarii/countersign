@@ -1,0 +1,16 @@
+{
+  "name": "supplier-invoices-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "tsx demo.ts"
+  },
+  "dependencies": {
+    "@countersign/core": "workspace:*",
+    "@countersign/sdk": "workspace:*",
+    "@countersign/server": "workspace:*"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15"
+  }
+}
