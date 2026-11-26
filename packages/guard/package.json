@@ -1,6 +1,6 @@
 {
   "name": "@countersign/guard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local guard for AI agents on your machine: stops destructive commands, secret leaks and risky pushes in Claude Code and other agents.",
   "license": "Apache-2.0",
   "type": "module",
