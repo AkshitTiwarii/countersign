@@ -32,7 +32,9 @@ export async function preCall(call: Call, opts: { canAsk: boolean }): Promise<Ou
       audit({ kind: "decision", agent: call.agent, session: call.session, tool: call.tool, verdict: r.verdict, reasons: r.reasons, summary, actions, brief: r.brief });
     }
     const cfg = effectiveConfig();
-    const sync = () => (cfg.cloud ? syncToCloud({ timeoutMs: 1500 }) : Promise.resolve());
+    // A block or an ask already stops the agent, so those can wait a little longer for a slow dashboard. Anything
+    // that doesn't get through stays queued and goes with the next sync.
+    const sync = (ms = 3000) => (cfg.cloud ? syncToCloud({ timeoutMs: ms }) : Promise.resolve());
 
     if (r.verdict === "block") {
       await sync();
@@ -63,7 +65,7 @@ export async function preCall(call: Call, opts: { canAsk: boolean }): Promise<Ou
         reason: `Countersign: this needs the user's OK (${why}), and this agent can't show an approval prompt. Ask the user to run it themselves, or to turn on phone approvals with "countersign-guard phone".`,
       };
     }
-    if (cfg.cloud && !quiet(r.actions)) await sync();
+    if (cfg.cloud && !quiet(r.actions)) await sync(1500);
     return { kind: "silent", reason: "" };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
