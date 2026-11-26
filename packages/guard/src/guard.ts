@@ -18,6 +18,7 @@ import { commit, decide, parsePolicy, type CompiledPolicy, type Decision, type P
 import { actionsFor, type Action } from "./actions";
 import { mergePolicies, packPolicy, DEFAULT_PACKS } from "./packs";
 import { brief, reasonFor } from "./describe";
+import { inspectCall, SHIELD_DEFAULTS, type Finding, type ShieldOptions } from "./shield";
 
 export type Verdict = "allow" | "approve" | "block";
 export type GuardResult = {
@@ -33,7 +34,7 @@ export const guardHome = () => process.env.COUNTERSIGN_HOME || join(homedir(), "
 
 /* ---------------------------------------------------------------- policy */
 
-export type PolicyFile = PolicyInput & { packs?: string[] };
+export type PolicyFile = PolicyInput & { packs?: string[]; shield?: Partial<ShieldOptions> };
 
 export function findPolicyFile(cwd: string): string | null {
   const candidates = [process.env.COUNTERSIGN_POLICY, join(cwd, ".countersign", "policy.yaml"), join(guardHome(), "policy.yaml")];
@@ -41,36 +42,57 @@ export function findPolicyFile(cwd: string): string | null {
 }
 
 /** Built-in packs, then the file's own rules on top. `packs:` in the file picks which packs apply. */
-export function loadPolicy(cwd: string): { policy: CompiledPolicy; source: string } {
+export function loadPolicy(cwd: string): { policy: CompiledPolicy; source: string; shield: ShieldOptions } {
   const file = findPolicyFile(cwd);
   const own = file ? ((parseYaml(readFileSync(file, "utf8")) ?? {}) as PolicyFile) : {};
-  const { packs = DEFAULT_PACKS, ...rules } = own;
+  const { packs = DEFAULT_PACKS, shield = {}, ...rules } = own;
   const merged = mergePolicies([packPolicy(packs), rules]);
   const parsed = parsePolicy(merged);
   if (!parsed.ok) throw new Error(`invalid policy ${file ?? "(built-in)"}: ${parsed.errors.map((e) => `${e.path}: ${e.message}`).join("; ")}`);
-  return { policy: parsed.policy, source: file ?? `built-in packs (${packs.join(", ")})` };
+  const unknown = Object.keys(shield).filter((k) => !(k in SHIELD_DEFAULTS));
+  if (unknown.length) throw new Error(`invalid policy ${file}: unknown shield option(s) ${unknown.join(", ")}. Known: ${Object.keys(SHIELD_DEFAULTS).join(", ")}`);
+  return { policy: parsed.policy, source: file ?? `built-in packs (${packs.join(", ")})`, shield: { ...SHIELD_DEFAULTS, ...shield } };
 }
 
 /* ---------------------------------------------------------------- session state */
 
-type Stored = { labels: string[]; spent: Record<string, number>; updated: number };
+type Stored = { labels: string[]; spent: Record<string, number>; updated: number; strikes?: number[] };
+/** Budgets and labels, plus when this session was last stopped (for the circuit breaker). */
+export type GuardSession = SessionState & { strikes: number[] };
 const sessionFile = (session: string) => join(guardHome(), "sessions", `${createHash("sha256").update(session).digest("hex").slice(0, 32)}.json`);
 
-export function loadSession(session: string): SessionState {
+export function loadSession(session: string): GuardSession {
   try {
     const s = JSON.parse(readFileSync(sessionFile(session), "utf8")) as Stored;
-    return { labels: new Set(s.labels), spent: new Map(Object.entries(s.spent)), approvalsRequested: 0 };
+    return { labels: new Set(s.labels), spent: new Map(Object.entries(s.spent)), approvalsRequested: 0, strikes: s.strikes ?? [] };
   } catch {
-    return { labels: new Set(), spent: new Map(), approvalsRequested: 0 };
+    return { labels: new Set(), spent: new Map(), approvalsRequested: 0, strikes: [] };
   }
 }
 
-function saveSession(session: string, st: SessionState) {
+function saveSession(session: string, st: SessionState & { strikes?: number[] }) {
   const f = sessionFile(session);
   mkdirSync(join(guardHome(), "sessions"), { recursive: true });
   const tmp = `${f}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ labels: [...st.labels], spent: Object.fromEntries(st.spent), updated: Date.now() } satisfies Stored));
+  const strikes = (st.strikes ?? []).filter((t) => Date.now() - t < 3600_000).slice(-50);
+  writeFileSync(tmp, JSON.stringify({ labels: [...st.labels], spent: Object.fromEntries(st.spent), updated: Date.now(), strikes } satisfies Stored));
   renameSync(tmp, f);
+}
+
+/** Add labels learned from a call's output (it read secrets, it read a prompt injection). */
+export function markSession(session: string, labels: string[]) {
+  if (!labels.length) return;
+  const st = loadSession(session);
+  labels.forEach((l) => st.labels.add(l));
+  saveSession(session, st);
+}
+
+/** Remember that this session was just stopped. Returns how many stops in the last 30 minutes, this one included. */
+export function recordStrike(session: string, now = Date.now()): number {
+  const st = loadSession(session);
+  st.strikes.push(now);
+  saveSession(session, st);
+  return st.strikes.filter((t) => now - t < 30 * 60_000).length;
 }
 
 /* ---------------------------------------------------------------- decide */
@@ -90,34 +112,42 @@ const RANK: Record<Decision["verdict"], number> = { allow: 0, override: 0, appro
 export function evaluate(
   policy: CompiledPolicy,
   call: { tool: string; input: Record<string, unknown>; cwd: string; session: string; agent: string },
-  state: SessionState,
+  state: SessionState & { strikes?: number[] },
   now = new Date(),
-): GuardResult & { decisions: Decision[] } {
-  const actions = relevantActions(policy, call);
+  shield: ShieldOptions | false = SHIELD_DEFAULTS,
+): GuardResult & { decisions: Decision[]; findings: Finding[] } {
+  const shellCtx = { cwd: call.cwd, home: homedir() };
+  const everything = actionsFor(call.tool, call.input, shellCtx);
+  const actions = policy.default !== "allow" ? everything : everything.filter((a) => policy.tools[a.tool] || policy.allow.includes(a.tool));
+  const findings = shield ? inspectCall(call, everything, state, shield, shellCtx, now.getTime()) : [];
   const ctx = { session: call.session, principal: call.agent, now: () => now };
   const decisions = actions.map((a) => decide(policy, a, state, ctx));
   let worst = 0;
   decisions.forEach((d) => (worst = Math.max(worst, RANK[d.verdict])));
+  findings.forEach((f) => (worst = Math.max(worst, RANK[f.verdict])));
   const verdict: Verdict = worst === 2 ? "block" : worst === 1 ? "approve" : "allow";
   const relevant = decisions.map((d, i) => ({ d, a: actions[i]! })).filter(({ d }) => RANK[d.verdict] === worst && worst > 0);
+  const top = findings.filter((f) => RANK[f.verdict] === worst && worst > 0);
   return {
     verdict,
-    reasons: [...new Set(relevant.map(({ a, d }) => reasonFor(a, d)))],
-    brief: [...new Set(relevant.map(({ a, d }) => brief(a, d)))],
-    remedy: relevant.some(({ d }) => d.reasons.some((x) => /session carries/.test(x)))
+    // Shield findings first: they name the specific danger better than the rule that also matched.
+    reasons: [...new Set([...top.map((f) => f.reason), ...relevant.map(({ a, d }) => reasonFor(a, d))])],
+    brief: [...new Set([...top.map((f) => f.brief), ...relevant.map(({ a, d }) => brief(a, d))])],
+    remedy: top.find((f) => f.remedy)?.remedy ?? (relevant.some(({ d }) => d.reasons.some((x) => /session carries/.test(x)))
       ? { action: "ask_user", message: "Ask the user to send it themselves, or start a new session." }
       : relevant.some(({ d }) => d.reasons.some((x) => /budget .* exceeded/.test(x)))
         ? { action: "stop", message: "Stop here and tell the user what you were doing. The limit resets later, or the user can raise it in .countersign/policy.yaml." }
-        : relevant.find(({ d }) => d.remedy)?.d.remedy,
-    actions: actions.map((a, i) => ({ ...a, verdict: decisions[i]!.verdict })),
+        : relevant.find(({ d }) => d.remedy)?.d.remedy),
+    actions: [...findings.map((f) => ({ tool: f.tool, args: {}, verdict: f.verdict })), ...actions.map((a, i) => ({ ...a, verdict: decisions[i]!.verdict }))],
     decisions,
+    findings,
   };
 }
 
 /** After a call ran: spend budgets and add labels (e.g. "this session has read secrets"). */
 export function commitRan(policy: CompiledPolicy, call: { tool: string; input: Record<string, unknown>; cwd: string; session: string; agent: string }) {
   const state = loadSession(call.session);
-  const r = evaluate(policy, call, state);
+  const r = evaluate(policy, call, state, new Date(), false);
   const actions = relevantActions(policy, call);
   // The call ran, so it was allowed or the person approved it: apply every action's effects.
   actions.forEach((a, i) => {
