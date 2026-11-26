@@ -1,0 +1,176 @@
+/**
+ * The local guard: decides agent tool calls on your own machine, with no server.
+ *
+ * - Policy: the project's .countersign/policy.yaml, else ~/.countersign/policy.yaml, else every built-in pack.
+ * - State: per-session budgets and labels in ~/.countersign/sessions, so "30 deletes an hour" and
+ *   "nothing goes out after reading secrets" hold across separate tool calls.
+ * - Log: every decision appended to ~/.countersign/audit.jsonl as a hash chain, so edits are detectable.
+ *
+ * Effects (budget spend, labels) are committed only after a call actually ran, so a call the user
+ * declines costs nothing.
+ */
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { parse as parseYaml } from "yaml";
+import { commit, decide, parsePolicy, type CompiledPolicy, type Decision, type PolicyInput, type Remedy, type SessionState } from "@countersign/core";
+import { actionsFor, type Action } from "./actions";
+import { mergePolicies, packPolicy, DEFAULT_PACKS } from "./packs";
+import { reasonFor } from "./describe";
+
+export type Verdict = "allow" | "approve" | "block";
+export type GuardResult = {
+  verdict: Verdict;
+  reasons: string[];
+  remedy?: Remedy;
+  actions: (Action & { verdict: Decision["verdict"] })[];
+};
+
+export const guardHome = () => process.env.COUNTERSIGN_HOME || join(homedir(), ".countersign");
+
+/* ---------------------------------------------------------------- policy */
+
+export type PolicyFile = PolicyInput & { packs?: string[] };
+
+export function findPolicyFile(cwd: string): string | null {
+  const candidates = [process.env.COUNTERSIGN_POLICY, join(cwd, ".countersign", "policy.yaml"), join(guardHome(), "policy.yaml")];
+  return candidates.find((p): p is string => Boolean(p && existsSync(p))) ?? null;
+}
+
+/** Built-in packs, then the file's own rules on top. `packs:` in the file picks which packs apply. */
+export function loadPolicy(cwd: string): { policy: CompiledPolicy; source: string } {
+  const file = findPolicyFile(cwd);
+  const own = file ? ((parseYaml(readFileSync(file, "utf8")) ?? {}) as PolicyFile) : {};
+  const { packs = DEFAULT_PACKS, ...rules } = own;
+  const merged = mergePolicies([packPolicy(packs), rules]);
+  const parsed = parsePolicy(merged);
+  if (!parsed.ok) throw new Error(`invalid policy ${file ?? "(built-in)"}: ${parsed.errors.map((e) => `${e.path}: ${e.message}`).join("; ")}`);
+  return { policy: parsed.policy, source: file ?? `built-in packs (${packs.join(", ")})` };
+}
+
+/* ---------------------------------------------------------------- session state */
+
+type Stored = { labels: string[]; spent: Record<string, number>; updated: number };
+const sessionFile = (session: string) => join(guardHome(), "sessions", `${createHash("sha256").update(session).digest("hex").slice(0, 32)}.json`);
+
+export function loadSession(session: string): SessionState {
+  try {
+    const s = JSON.parse(readFileSync(sessionFile(session), "utf8")) as Stored;
+    return { labels: new Set(s.labels), spent: new Map(Object.entries(s.spent)), approvalsRequested: 0 };
+  } catch {
+    return { labels: new Set(), spent: new Map(), approvalsRequested: 0 };
+  }
+}
+
+function saveSession(session: string, st: SessionState) {
+  const f = sessionFile(session);
+  mkdirSync(join(guardHome(), "sessions"), { recursive: true });
+  const tmp = `${f}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ labels: [...st.labels], spent: Object.fromEntries(st.spent), updated: Date.now() } satisfies Stored));
+  renameSync(tmp, f);
+}
+
+/* ---------------------------------------------------------------- decide */
+
+/**
+ * The actions this policy has an opinion on. With `default: allow`, a tool the policy never mentions
+ * (an ordinary command, an MCP tool by its exact name) is left alone rather than treated as unknown.
+ */
+function relevantActions(policy: CompiledPolicy, call: { tool: string; input: Record<string, unknown>; cwd: string }): Action[] {
+  const all = actionsFor(call.tool, call.input, { cwd: call.cwd, home: homedir() });
+  if (policy.default !== "allow") return all;
+  return all.filter((a) => policy.tools[a.tool] || policy.allow.includes(a.tool));
+}
+
+const RANK: Record<Decision["verdict"], number> = { allow: 0, override: 0, approve: 1, block: 2 };
+
+export function evaluate(
+  policy: CompiledPolicy,
+  call: { tool: string; input: Record<string, unknown>; cwd: string; session: string; agent: string },
+  state: SessionState,
+  now = new Date(),
+): GuardResult & { decisions: Decision[] } {
+  const actions = relevantActions(policy, call);
+  const ctx = { session: call.session, principal: call.agent, now: () => now };
+  const decisions = actions.map((a) => decide(policy, a, state, ctx));
+  let worst = 0;
+  decisions.forEach((d) => (worst = Math.max(worst, RANK[d.verdict])));
+  const verdict: Verdict = worst === 2 ? "block" : worst === 1 ? "approve" : "allow";
+  const relevant = decisions.map((d, i) => ({ d, a: actions[i]! })).filter(({ d }) => RANK[d.verdict] === worst && worst > 0);
+  return {
+    verdict,
+    reasons: [...new Set(relevant.map(({ a, d }) => reasonFor(a, d)))],
+    remedy: relevant.some(({ d }) => d.reasons.some((x) => /session carries/.test(x)))
+      ? { action: "ask_user", message: "Ask the user to send it themselves, or start a new session." }
+      : relevant.some(({ d }) => d.reasons.some((x) => /budget .* exceeded/.test(x)))
+        ? { action: "stop", message: "Stop here and tell the user what you were doing. The limit resets later, or the user can raise it in .countersign/policy.yaml." }
+        : relevant.find(({ d }) => d.remedy)?.d.remedy,
+    actions: actions.map((a, i) => ({ ...a, verdict: decisions[i]!.verdict })),
+    decisions,
+  };
+}
+
+/** After a call ran: spend budgets and add labels (e.g. "this session has read secrets"). */
+export function commitRan(policy: CompiledPolicy, call: { tool: string; input: Record<string, unknown>; cwd: string; session: string; agent: string }) {
+  const state = loadSession(call.session);
+  const r = evaluate(policy, call, state);
+  const actions = relevantActions(policy, call);
+  // The call ran, so it was allowed or the person approved it: apply every action's effects.
+  actions.forEach((a, i) => {
+    const d = r.decisions[i]!;
+    commit(policy, a, d.verdict === "block" ? { ...d, verdict: "allow" } : d, state);
+  });
+  saveSession(call.session, state);
+}
+
+/* ---------------------------------------------------------------- audit log */
+
+const GENESIS = "0".repeat(64);
+const auditFile = () => join(guardHome(), "audit.jsonl");
+export type AuditEntry = { seq: number; ts: number; kind: string; agent: string; session: string; tool: string; verdict: string; reasons: string[]; summary: string; prev: string; hash: string };
+
+function lastEntry(): { seq: number; hash: string } {
+  try {
+    const text = readFileSync(auditFile(), "utf8").trimEnd();
+    const line = text.slice(text.lastIndexOf("\n") + 1);
+    const e = JSON.parse(line) as AuditEntry;
+    return { seq: e.seq, hash: e.hash };
+  } catch {
+    return { seq: 0, hash: GENESIS };
+  }
+}
+
+const entryHash = (e: Omit<AuditEntry, "hash">) => createHash("sha256").update(JSON.stringify([e.prev, e.seq, e.ts, e.kind, e.agent, e.session, e.tool, e.verdict, e.reasons, e.summary])).digest("hex");
+
+export function audit(e: { kind: string; agent: string; session: string; tool: string; verdict: string; reasons: string[]; summary: string }) {
+  mkdirSync(guardHome(), { recursive: true });
+  const last = lastEntry();
+  const base = { seq: last.seq + 1, ts: Date.now(), ...e, prev: last.hash };
+  appendFileSync(auditFile(), `${JSON.stringify({ ...base, hash: entryHash(base) })}\n`);
+}
+
+export function readAudit(): AuditEntry[] {
+  if (!existsSync(auditFile())) return [];
+  return readFileSync(auditFile(), "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as AuditEntry);
+}
+
+export function verifyAudit(): { ok: boolean; count: number; brokenAt?: number } {
+  let prev = GENESIS;
+  const rows = readAudit();
+  for (const r of rows) {
+    const { hash, ...rest } = r;
+    if (r.prev !== prev || entryHash(rest) !== hash) return { ok: false, count: rows.length, brokenAt: r.seq };
+    prev = hash;
+  }
+  return { ok: true, count: rows.length };
+}
+
+/** One readable line for the log: what the call would do. */
+export function summarize(tool: string, input: Record<string, unknown>): string {
+  const s = (k: string) => (typeof input[k] === "string" ? (input[k] as string) : "");
+  return (s("command") || s("file_path") || s("url") || s("path") || JSON.stringify(input)).replace(/\s+/g, " ").slice(0, 160) || tool;
+}
