@@ -1,0 +1,69 @@
+/**
+ * Optional: send decisions to your Countersign dashboard (needs an API key from Settings).
+ *
+ * Only metadata leaves the machine: which action, the verdict, the reasons and hashes. Never the
+ * command line, file paths, file contents or arguments. Sent in the background of each hook call with
+ * a short timeout; anything not delivered is sent next time, so the agent is never slowed down for long.
+ */
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
+import { join } from "node:path";
+import { ENGINE_VERSION } from "@countersign/core";
+import { guardHome, readAudit, type AuditEntry } from "./guard";
+import { effectiveConfig } from "./config";
+
+const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+const STATUS: Record<string, string> = { allow: "allowed", approve: "asked", block: "blocked" };
+const cursorFile = () => join(guardHome(), "cloud-cursor.json");
+
+export const serverName = () => `${hostname().replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 50) || "machine"}.guard`;
+
+export function toEvent(e: AuditEntry) {
+  return {
+    seq: e.seq,
+    ts: e.ts,
+    kind: "decision",
+    decision_id: `guard-${e.hash.slice(0, 24)}`,
+    // The plain action (for example db::destructive), not the agent's tool name, so the dashboard groups by risk.
+    tool: (e.actions?.find((a) => !/^(shell::exec|fs::read|net::fetch|agent::)/.test(a)) ?? e.tool).slice(0, 200),
+    verdict: e.verdict,
+    status: STATUS[e.verdict] ?? "allowed",
+    enforced: true,
+    principal: e.agent,
+    session_hash: sha(`countersign:${e.session}`).slice(0, 16),
+    // Detail-free reasons only. Entries from before this field existed send none rather than risk details.
+    reasons: (e.brief ?? []).slice(0, 5).map((r) => r.slice(0, 300)),
+    payload_hash: sha(e.summary),
+  };
+}
+
+export async function syncToCloud(opts: { timeoutMs?: number; fetchImpl?: typeof fetch } = {}): Promise<{ sent: number; error?: string }> {
+  const cfg = effectiveConfig().cloud;
+  if (!cfg) return { sent: 0 };
+  let cursor = 0;
+  try {
+    cursor = (JSON.parse(readFileSync(cursorFile(), "utf8")) as { seq: number }).seq;
+  } catch {
+    /* first sync */
+  }
+  const batch = readAudit().filter((e) => e.seq > cursor).slice(0, 200);
+  if (!batch.length) return { sent: 0 };
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 2500);
+  try {
+    const res = await (opts.fetchImpl ?? fetch)(`${cfg.url.replace(/\/$/, "")}/api/v1/ingest`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${cfg.key}`, "content-type": "application/json" },
+      body: JSON.stringify({ server_name: serverName(), engine_version: ENGINE_VERSION, events: batch.map(toEvent) }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return { sent: 0, error: `dashboard responded ${res.status}` };
+    writeFileSync(cursorFile(), JSON.stringify({ seq: batch.at(-1)!.seq }));
+    return { sent: batch.length };
+  } catch (e) {
+    return { sent: 0, error: e instanceof Error ? e.message : String(e) };
+  } finally {
+    clearTimeout(t);
+  }
+}
