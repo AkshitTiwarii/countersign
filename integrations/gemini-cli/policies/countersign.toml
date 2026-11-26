@@ -1,0 +1,132 @@
+# Gemini CLI asks you itself before these commands, so they don't need the phone.
+# The Countersign hook still checks everything else: deletes outside the project, secrets leaving, MCP tools.
+
+# git
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "git push"
+decision = "ask_user"
+priority = 100
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "git reset --hard"
+decision = "ask_user"
+priority = 100
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "git clean"
+decision = "ask_user"
+priority = 100
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "git branch -D"
+decision = "ask_user"
+priority = 100
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "git filter-branch"
+decision = "ask_user"
+priority = 100
+
+# publishing
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "npm publish"
+decision = "ask_user"
+priority = 100
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "pnpm publish"
+decision = "ask_user"
+priority = 100
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "yarn publish"
+decision = "ask_user"
+priority = 100
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "cargo publish"
+decision = "ask_user"
+priority = 100
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "twine upload"
+decision = "ask_user"
+priority = 100
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "gh release create"
+decision = "ask_user"
+priority = 100
+
+# infrastructure
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "terraform apply"
+decision = "ask_user"
+priority = 100
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "terraform destroy"
+decision = "ask_user"
+priority = 100
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "tofu apply"
+decision = "ask_user"
+priority = 100
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "tofu destroy"
+decision = "ask_user"
+priority = 100
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "pulumi up"
+decision = "ask_user"
+priority = 100
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "pulumi destroy"
+decision = "ask_user"
+priority = 100
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "kubectl delete"
+decision = "ask_user"
+priority = 100
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "kubectl apply"
+decision = "ask_user"
+priority = 100
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = "helm uninstall"
+decision = "ask_user"
+priority = 100
+
+# destructive database commands
+[[rule]]
+toolName = "run_shell_command"
+commandRegex = '(?i)(drop\s+(table|database|schema)|truncate\s+|migrate\s+reset|db:drop)'
+decision = "ask_user"
+priority = 100
