@@ -1,0 +1,28 @@
+# How the Countersign server runs for the supplier invoice demo.
+server:
+  port: 7072
+  db: ./.data/countersign.db
+  public_url: http://127.0.0.1:7072
+  name: finance-ops
+  signing_key_file: ./.data/signing.key
+policy: ./policy.yaml
+
+# Trusted lookups. The agent never supplies these values; Countersign reads them from the ERP.
+resolvers:
+  invoices.get: { url: "http://127.0.0.1:4200/invoices/{id}" }
+  vendors.get: { url: "http://127.0.0.1:4200/vendors/{id}" }
+
+# Countersign runs every write itself with keys the agent never holds.
+execute:
+  payments::payout.create:
+    method: POST
+    url: "http://127.0.0.1:4200/payouts"
+    headers: { Authorization: "Bearer ${PAYMENTS_API_KEY}" }
+  payments::payout.cancel:
+    method: POST
+    url: "http://127.0.0.1:4200/payouts/cancel"
+    headers: { Authorization: "Bearer ${PAYMENTS_API_KEY}" }
+  erp::invoice.mark_paid: { method: POST, url: "http://127.0.0.1:4200/invoices/mark_paid" }
+  erp::invoice.reopen: { method: POST, url: "http://127.0.0.1:4200/invoices/reopen" }
+  email::send_remittance: { method: POST, url: "http://127.0.0.1:4200/mail" }
+  vendors::bank.update: { method: POST, url: "http://127.0.0.1:4200/vendors/bank" }
