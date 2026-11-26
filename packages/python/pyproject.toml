@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "countersign"
+version = "0.1.0"
+description = "Python client for Countersign, the deterministic action firewall for AI agents."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = []
+keywords = ["ai-agents", "guardrails", "security", "llm", "tool-calling", "human-in-the-loop"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Operating System :: OS Independent",
+  "Topic :: Security",
+  "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+async = ["httpx>=0.25"]
+openai-agents = ["openai-agents>=0.2"]
+langgraph = ["langgraph>=0.2", "langchain-core>=0.2"]
+dev = ["pytest>=7"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["countersign"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
