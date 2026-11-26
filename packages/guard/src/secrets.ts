@@ -38,7 +38,8 @@ const DETECTORS: Detector[] = [
 ];
 
 /** Assignments such as API_KEY=..., "client_secret": "...", password: '...'. */
-const ASSIGNMENT = /\b([A-Za-z0-9_]*(?:secret|token|api[_-]?key|apikey|passw(?:or)?d|private[_-]?key|access[_-]?key|auth)[A-Za-z0-9_]*)["']?\s*[:=]\s*["']?([^\s"'`,;}{)]{16,})/gi;
+// Bounded name parts: unbounded ones backtrack quadratically on long hostile words ("secretsecret...").
+const ASSIGNMENT = /\b([A-Za-z0-9_]{0,40}(?:secret|token|api[_-]?key|apikey|passw(?:or)?d|private[_-]?key|access[_-]?key|auth)[A-Za-z0-9_]{0,40})["']?\s{0,5}[:=]\s{0,5}["']?([^\s"'`,;}{)]{16,500})/gi;
 
 const PLACEHOLDER = /^(x+|\*+|\.+|<.*>|\$\{?.*\}?|your[_-].*|changeme|example.*|test.*|dummy.*|placeholder.*|redacted|null|none|undefined|true|false|process\.env.*|os\.environ.*|env\(.*)$/i;
 
