@@ -65,7 +65,8 @@ export default definePluginEntry({
     if (typeof api.on === "function") {
       try {
         api.on("after_tool_call", async (event, ctx) => {
-          for (const call of toCall(event, ctx)) postCall(call);
+          // The result is read too: injected instructions or leaked keys change what the session may do next.
+          for (const call of toCall(event, ctx)) await postCall(call, event.result ?? event.output ?? event.response);
         });
       } catch {
         /* older OpenClaw without after_tool_call: budgets count asks instead of runs */
