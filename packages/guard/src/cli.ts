@@ -15,8 +15,13 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { handleClaudeCodeHook } from "./claude-code";
+import { handleAntigravityHook, handleGeminiHook } from "./gemini";
 import { evaluate, findPolicyFile, guardHome, loadPolicy, readAudit, verifyAudit } from "./guard";
 import { PACKS } from "./packs";
+import { readConfig, writeConfig, effectiveConfig } from "./config";
+import { newTopic, sendNotification } from "./phone";
+import { syncToCloud, serverName } from "./cloud";
+import { runMcpGuard } from "./mcp";
 
 const c = {
   b: (s: string) => `\x1b[1m${s}\x1b[0m`,
@@ -43,14 +48,17 @@ function bundlePath() {
 }
 
 const MARK = "countersign-guard";
-type Settings = { hooks?: Record<string, { matcher?: string; hooks: { type: string; command: string; timeout?: number }[] }[]> } & Record<string, unknown>;
+type Hook = { type: string; command: string; timeout?: number; name?: string };
+type Settings = { hooks?: Record<string, { matcher?: string; hooks: Hook[] }[]> } & Record<string, unknown>;
 
-function settingsFile(project: boolean) {
-  return project ? join(process.cwd(), ".claude", "settings.json") : join(homedir(), ".claude", "settings.json");
-}
+/** Where each agent keeps its hooks, and the event names it uses. */
+const AGENTS = {
+  "claude-code": { project: [".claude", "settings.json"], user: [".claude", "settings.json"], events: ["PreToolUse", "PostToolUse"], timeout: 620, label: "Claude Code" },
+  "gemini-cli": { project: [".gemini", "settings.json"], user: [".gemini", "settings.json"], events: ["BeforeTool", "AfterTool"], timeout: 620000, label: "Gemini CLI" },
+} as const;
 
-function withoutOurs(s: Settings) {
-  for (const ev of ["PreToolUse", "PostToolUse"]) {
+function withoutOurs(s: Settings, events: readonly string[]) {
+  for (const ev of events) {
     const groups = s.hooks?.[ev];
     if (!groups) continue;
     s.hooks![ev] = groups.map((g) => ({ ...g, hooks: g.hooks.filter((h) => !h.command.includes(MARK)) })).filter((g) => g.hooks.length);
@@ -59,19 +67,51 @@ function withoutOurs(s: Settings) {
   return s;
 }
 
-function protect(agent: string, project: boolean, remove = false) {
-  if (agent !== "claude-code") throw new Error(`Only claude-code is supported so far (got "${agent}").`);
-  const file = settingsFile(project);
-  const s: Settings = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
-  withoutOurs(s);
-  if (!remove) {
-    const command = `node "${bundlePath().replace(/\\/g, "/")}" hook claude-code`;
-    s.hooks ??= {};
-    for (const ev of ["PreToolUse", "PostToolUse"]) (s.hooks[ev] ??= []).push({ matcher: "*", hooks: [{ type: "command", command, timeout: 15 }] });
-  }
+function readJson<T>(file: string, fallback: T): T {
+  return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : fallback;
+}
+function writeJson(file: string, v: unknown) {
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, `${JSON.stringify(s, null, 2)}\n`);
-  console.log(remove ? `Removed Countersign from ${file}` : `${c.ok("Protected.")} Claude Code now checks every tool call with Countersign.\n  settings: ${file}\n  policy:   ${loadPolicy(process.cwd()).source}\n  log:      countersign-guard log`);
+  writeFileSync(file, `${JSON.stringify(v, null, 2)}
+`);
+}
+
+function protect(agent: string, project: boolean, remove = false) {
+  const run = (args: string) => `node "${bundlePath().replace(/\\/g, "/")}" ${args}`;
+  if (agent === "antigravity") {
+    // Antigravity CLI: ~/.gemini/config/hooks.json (or .agents/hooks.json in a project), keyed by hook name.
+    const file = project ? join(process.cwd(), ".agents", "hooks.json") : join(homedir(), ".gemini", "config", "hooks.json");
+    const h = readJson<Record<string, unknown>>(file, {});
+    delete h.countersign;
+    if (!remove) {
+      h.countersign = {
+        PreToolUse: [{ type: "command", command: run("hook antigravity pre"), timeout: 620 }],
+        PostToolUse: [{ type: "command", command: run("hook antigravity post"), timeout: 30 }],
+      };
+    }
+    writeJson(file, h);
+    return console.log(remove ? `Removed Countersign from ${file}` : `${c.ok("Protected.")} Antigravity CLI now checks every tool call with Countersign.
+  hooks:  ${file}
+  policy: ${loadPolicy(process.cwd()).source}`);
+  }
+  const a = AGENTS[agent as keyof typeof AGENTS];
+  if (!a) throw new Error(`Unknown agent "${agent}". Supported: claude-code, gemini-cli, antigravity. For OpenClaw, install the plugin in integrations/openclaw.`);
+  const file = join(project ? process.cwd() : homedir(), ...a.project.slice(0, 1), ...a.project.slice(1));
+  const s = readJson<Settings>(file, {});
+  withoutOurs(s, a.events);
+  if (!remove) {
+    s.hooks ??= {};
+    for (const ev of a.events) {
+      const hook: Hook = { type: "command", command: run(`hook ${agent}`), timeout: a.timeout, ...(agent === "gemini-cli" ? { name: "countersign" } : {}) };
+      (s.hooks[ev] ??= []).push({ matcher: "*", hooks: [hook] });
+    }
+    if (agent === "gemini-cli") s.hooksConfig = { ...((s.hooksConfig as object) ?? {}), enabled: true };
+  }
+  writeJson(file, s);
+  console.log(remove ? `Removed Countersign from ${file}` : `${c.ok("Protected.")} ${a.label} now checks every tool call with Countersign.
+  settings: ${file}
+  policy:   ${loadPolicy(process.cwd()).source}
+  log:      countersign-guard log`);
 }
 
 function check(args: string[]) {
@@ -118,7 +158,14 @@ async function main() {
   const [cmd, ...args] = process.argv.slice(2);
   switch (cmd) {
     case "hook": {
-      const r = handleClaudeCodeHook(await readStdin(), args[0] ?? "claude-code");
+      const which = args[0] ?? "claude-code";
+      const raw = await readStdin();
+      const r =
+        which === "gemini-cli"
+          ? await handleGeminiHook(raw)
+          : which === "antigravity"
+            ? await handleAntigravityHook(raw, args[1] === "post" ? "post" : "pre")
+            : await handleClaudeCodeHook(raw, which);
       if (r.stdout) process.stdout.write(r.stdout);
       process.exit(r.exitCode);
     }
@@ -134,6 +181,79 @@ async function main() {
       console.log(v.ok ? `${c.ok("Log intact.")} ${v.count} entries.` : `${c.bad("Log was edited")} at entry ${v.brokenAt}.`);
       return process.exit(v.ok ? 0 : 1);
     }
+    case "mcp": {
+      const sep = args.indexOf("--");
+      const ni = args.indexOf("--name");
+      if (sep < 0 || !args[sep + 1]) throw new Error('usage: countersign-guard mcp --name <server> -- <command> [args...]');
+      const name = ni >= 0 && ni < sep ? args[ni + 1]! : "mcp";
+      return runMcpGuard({ name: name.replace(/[^A-Za-z0-9_-]/g, "-"), command: args[sep + 1]!, args: args.slice(sep + 2) });
+    }
+    case "login": {
+      const key = args.find((a) => a.startsWith("csk_"));
+      const ui = args.indexOf("--url");
+      const url = ui >= 0 ? args[ui + 1] : undefined;
+      if (!key || !url) throw new Error("usage: countersign-guard login csk_... --url https://your-dashboard (both are in Settings on the dashboard)");
+      const cfg = readConfig();
+      cfg.cloud = { url: url.replace(/\/$/, ""), key };
+      writeConfig(cfg);
+      const r = await syncToCloud({ timeoutMs: 8000 });
+      console.log(r.error ? `${c.warn("Saved, but the dashboard didn't accept it yet:")} ${r.error}` : `${c.ok("Connected.")} This machine shows up as ${c.b(serverName())}. Sent ${r.sent} past decisions.`);
+      return;
+    }
+    case "logout": {
+      const cfg = readConfig();
+      delete cfg.cloud;
+      writeConfig(cfg);
+      return console.log("Disconnected from the dashboard. Everything keeps working locally.");
+    }
+    case "sync": {
+      const r = await syncToCloud({ timeoutMs: 15000 });
+      return console.log(r.error ? `${c.bad("Not sent:")} ${r.error}` : `Sent ${r.sent} decisions.`);
+    }
+    case "phone": {
+      const cfg = readConfig();
+      if (args[0] === "off") {
+        delete cfg.phone;
+        writeConfig(cfg);
+        return console.log("Phone approvals are off. Approvals appear in your agent as usual.");
+      }
+      if (args[0] === "test") {
+        if (!cfg.phone) throw new Error("Run countersign-guard phone first.");
+        await sendNotification(cfg.phone, { id: "test", title: "Countersign test", message: "Phone approvals are working.", actions: false });
+        return console.log("Sent a test notification.");
+      }
+      const si = args.indexOf("--server");
+      const wi = args.indexOf("--wait");
+      const ti = args.indexOf("--token");
+      cfg.phone = {
+        server: si >= 0 ? args[si + 1]!.replace(/\/$/, "") : cfg.phone?.server ?? "https://ntfy.sh",
+        topic: cfg.phone?.topic ?? newTopic(),
+        reply: cfg.phone?.reply ?? newTopic(),
+        wait_seconds: wi >= 0 ? Math.min(600, Math.max(10, Number(args[wi + 1]) || 60)) : cfg.phone?.wait_seconds ?? 60,
+        ...(ti >= 0 ? { token: args[ti + 1] } : cfg.phone?.token ? { token: cfg.phone.token } : {}),
+        send_details: args.includes("--details") || cfg.phone?.send_details || false,
+      };
+      writeConfig(cfg);
+      await sendNotification(cfg.phone, { id: "hello", title: "Countersign is connected", message: "Approvals from your agents will arrive here.", actions: false }).catch(() => {});
+      console.log(`${c.ok("Phone approvals are on.")}
+
+  1. Install the free ntfy app (Android, iOS) or open ${cfg.phone.server} in a browser.
+  2. Subscribe to this topic. Keep it private: anyone with it can see your requests.
+       ${c.b(cfg.phone.topic)}${cfg.phone.server !== "https://ntfy.sh" ? `   on server ${cfg.phone.server}` : ""}
+  3. When an action needs your OK you get Approve and Deny buttons.
+     No answer within ${cfg.phone.wait_seconds}s and your agent asks you on screen instead.
+
+  A welcome notification was just sent. Turn off with: countersign-guard phone off`);
+      return;
+    }
+    case "status": {
+      const cfg = effectiveConfig();
+      console.log(`policy:    ${loadPolicy(process.cwd()).source}
+data:      ${guardHome()}
+dashboard: ${cfg.cloud ? `${cfg.cloud.url} as ${serverName()}` : "not connected (optional: countersign-guard login)"}
+phone:     ${cfg.phone ? `on, via ${cfg.phone.server}, waits ${cfg.phone.wait_seconds}s` : "off (optional: countersign-guard phone)"}`);
+      return;
+    }
     case "packs":
       for (const [name, p] of Object.entries(PACKS)) console.log(`${c.b(name.padEnd(9))} ${p.title}\n          ${c.dim(p.summary)}`);
       return;
@@ -147,13 +267,17 @@ async function main() {
     default:
       console.log(`countersign-guard: protect the agents on your machine.
 
-  protect claude-code [--project]    add the hooks to Claude Code settings
-  unprotect claude-code [--project]  remove them
+  protect <agent> [--project]        add the hooks: claude-code, gemini-cli or antigravity
+  unprotect <agent> [--project]      remove them
   check "<command>"                  what would happen, without running it
   log [-n 20]                        recent decisions
   verify                             check the log hasn't been edited
   packs                              list the rule packs
   init                               write .countersign/policy.yaml
+  mcp --name <server> -- <command>   wrap any stdio MCP server (Claude Desktop, Cursor, Gemini CLI, Codex)
+  phone [--server url] [--wait 60]   approve from your phone (ntfy); phone test | phone off
+  login csk_... --url <dashboard>    send decisions to your dashboard (optional)
+  status                             what's on
 
 Policy: ${findPolicyFile(process.cwd()) ?? "built-in packs"} · data: ${guardHome()}`);
   }
