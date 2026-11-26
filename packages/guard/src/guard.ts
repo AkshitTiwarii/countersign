@@ -17,12 +17,14 @@ import { parse as parseYaml } from "yaml";
 import { commit, decide, parsePolicy, type CompiledPolicy, type Decision, type PolicyInput, type Remedy, type SessionState } from "@countersign/core";
 import { actionsFor, type Action } from "./actions";
 import { mergePolicies, packPolicy, DEFAULT_PACKS } from "./packs";
-import { reasonFor } from "./describe";
+import { brief, reasonFor } from "./describe";
 
 export type Verdict = "allow" | "approve" | "block";
 export type GuardResult = {
   verdict: Verdict;
   reasons: string[];
+  /** The same reasons without any paths, commands or data: what may leave the machine. */
+  brief: string[];
   remedy?: Remedy;
   actions: (Action & { verdict: Decision["verdict"] })[];
 };
@@ -101,6 +103,7 @@ export function evaluate(
   return {
     verdict,
     reasons: [...new Set(relevant.map(({ a, d }) => reasonFor(a, d)))],
+    brief: [...new Set(relevant.map(({ a, d }) => brief(a, d)))],
     remedy: relevant.some(({ d }) => d.reasons.some((x) => /session carries/.test(x)))
       ? { action: "ask_user", message: "Ask the user to send it themselves, or start a new session." }
       : relevant.some(({ d }) => d.reasons.some((x) => /budget .* exceeded/.test(x)))
@@ -128,7 +131,22 @@ export function commitRan(policy: CompiledPolicy, call: { tool: string; input: R
 
 const GENESIS = "0".repeat(64);
 const auditFile = () => join(guardHome(), "audit.jsonl");
-export type AuditEntry = { seq: number; ts: number; kind: string; agent: string; session: string; tool: string; verdict: string; reasons: string[]; summary: string; prev: string; hash: string };
+export type AuditEntry = {
+  seq: number;
+  ts: number;
+  kind: string;
+  agent: string;
+  session: string;
+  tool: string;
+  verdict: string;
+  reasons: string[];
+  summary: string;
+  /** Plain actions and detail-free reasons, the only parts ever sent to a dashboard. */
+  actions?: string[];
+  brief?: string[];
+  prev: string;
+  hash: string;
+};
 
 function lastEntry(): { seq: number; hash: string } {
   try {
@@ -141,9 +159,10 @@ function lastEntry(): { seq: number; hash: string } {
   }
 }
 
-const entryHash = (e: Omit<AuditEntry, "hash">) => createHash("sha256").update(JSON.stringify([e.prev, e.seq, e.ts, e.kind, e.agent, e.session, e.tool, e.verdict, e.reasons, e.summary])).digest("hex");
+const entryHash = (e: Omit<AuditEntry, "hash">) =>
+  createHash("sha256").update(JSON.stringify([e.prev, e.seq, e.ts, e.kind, e.agent, e.session, e.tool, e.verdict, e.reasons, e.summary, e.actions ?? [], e.brief ?? []])).digest("hex");
 
-export function audit(e: { kind: string; agent: string; session: string; tool: string; verdict: string; reasons: string[]; summary: string }) {
+export function audit(e: { kind: string; agent: string; session: string; tool: string; verdict: string; reasons: string[]; summary: string; actions?: string[]; brief?: string[] }) {
   mkdirSync(guardHome(), { recursive: true });
   const last = lastEntry();
   const base = { seq: last.seq + 1, ts: Date.now(), ...e, prev: last.hash };
