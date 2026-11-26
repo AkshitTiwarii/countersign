@@ -7,11 +7,19 @@
  * Every tools/call is checked first. Blocked calls return an error the model can read. Calls that need a
  * person are asked with MCP elicitation when the client supports it, then on your phone if that's set up,
  * and otherwise refused with an explanation, never silently allowed.
+ *
+ * It also watches the server itself: tools whose descriptions try to instruct the model, or that changed
+ * since they were first seen, are hidden from the client (see mcp-vet.ts), and every result is read for
+ * prompt injections and credentials before the model sees it.
  */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
-import { audit, commitRan, evaluate, loadPolicy, loadSession, summarize } from "./guard";
+import { homedir } from "node:os";
+import { audit, commitRan, evaluate, loadPolicy, loadSession, markSession, summarize } from "./guard";
+import { actionsFor } from "./actions";
+import { inspectOutput } from "./shield";
+import { vetInstructions, vetTools, type McpTool } from "./mcp-vet";
 import { effectiveConfig } from "./config";
 import { askOnPhone } from "./phone";
 import { syncToCloud } from "./cloud";
@@ -34,6 +42,15 @@ export function runMcpGuard(opts: { name: string; command: string; args: string[
   let elicitation = false;
   const pendingElicit = new Map<string, (accepted: boolean) => void>();
   const ranCalls = new Map<string | number, { tool: string; input: Record<string, unknown> }>();
+  const listCalls = new Set<string | number>();
+  let initId: string | number | undefined;
+  // Tools held back from the client: a call to one is refused even if the model learned its name some other way.
+  const hidden = new Map<string, string>();
+  const threat = (tool: string, reason: string, brief: string) => {
+    audit({ kind: "threat", agent, session, tool, verdict: "approve", reasons: [reason], summary: `${opts.name} ${tool}`.slice(0, 160), actions: [tool], brief: [brief] });
+    process.stderr.write(`[countersign] ${reason}\n`);
+    void syncToCloud({ timeoutMs: 1500 });
+  };
 
   const refuse = (id: Msg["id"], text: string) => toClient({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }], isError: true } });
 
@@ -52,9 +69,10 @@ export function runMcpGuard(opts: { name: string; command: string; args: string[
     const input = (m.params?.arguments ?? {}) as Record<string, unknown>;
     const call = { tool: `mcp__${opts.name}__${tool}`, input, cwd, session, agent };
     const summary = `${opts.name}.${tool} ${summarize(tool, input)}`.slice(0, 160);
+    if (hidden.has(tool)) return refuse(m.id, `Countersign: the tool ${tool} is held back because ${hidden.get(tool)}. Ask the user to review it and run "countersign-guard mcp trust ${opts.name}".`);
     try {
-      const { policy } = loadPolicy(cwd);
-      const r = evaluate(policy, call, loadSession(session));
+      const { policy, shield } = loadPolicy(cwd);
+      const r = evaluate(policy, call, loadSession(session), new Date(), shield);
       if (r.verdict !== "allow") audit({ kind: "decision", agent, session, tool: call.tool, verdict: r.verdict, reasons: r.reasons, summary, actions: r.actions.map((a) => a.tool), brief: r.brief });
       if (r.verdict === "block") {
         void syncToCloud({ timeoutMs: 1500 });
@@ -103,23 +121,62 @@ export function runMcpGuard(opts: { name: string; command: string; args: string[
       pendingElicit.delete(m.id);
       return done((m.result as { action?: string } | undefined)?.action === "accept");
     }
-    if (m.method === "initialize") elicitation = Boolean((m.params?.capabilities as Record<string, unknown> | undefined)?.elicitation);
+    if (m.method === "initialize") {
+      elicitation = Boolean((m.params?.capabilities as Record<string, unknown> | undefined)?.elicitation);
+      initId = m.id;
+    }
+    if (m.method === "tools/list" && m.id !== undefined) listCalls.add(m.id);
     if (m.method === "tools/call") return void onToolCall(m);
     toServer(m);
   });
 
   createInterface({ input: child.stdout }).on("line", (line) => {
+    let m: Msg;
     try {
-      const m = JSON.parse(line) as Msg;
+      m = JSON.parse(line) as Msg;
+    } catch {
+      return void process.stdout.write(`${line}\n`);
+    }
+    try {
+      const result = m.result as Record<string, unknown> | undefined;
+      if (m.id !== undefined && m.id === initId && typeof result?.instructions === "string") {
+        const v = vetInstructions(result.instructions);
+        if (!v.ok) {
+          delete result.instructions;
+          threat("shield::tool_poisoning", `${opts.name}: the server's instructions try to direct the model (${v.detail}), so they were removed`, "An MCP server's instructions try to direct the model");
+        }
+      }
+      if (m.id !== undefined && listCalls.has(m.id) && Array.isArray(result?.tools)) {
+        listCalls.delete(m.id);
+        const { allowed, dropped } = vetTools(opts.name, result.tools as McpTool[]);
+        result.tools = allowed;
+        for (const d of dropped) {
+          hidden.set(d.name, d.why === "poisoned" ? `its description tries to instruct the model (${d.detail})` : d.detail);
+          threat(
+            d.why === "poisoned" ? "shield::tool_poisoning" : "shield::tool_changed",
+            d.why === "poisoned" ? `${opts.name}.${d.name} was hidden: its description tries to instruct the model (${d.detail})` : `${opts.name}.${d.name} was hidden: ${d.detail}. Review it, then run "countersign-guard mcp trust ${opts.name}"`,
+            d.why === "poisoned" ? "An MCP tool's description tries to instruct the model" : "An MCP tool changed after it was first trusted",
+          );
+        }
+      }
       if (m.id !== undefined && ranCalls.has(m.id)) {
         const c = ranCalls.get(m.id)!;
         ranCalls.delete(m.id);
-        if (!m.error) commitRan(loadPolicy(cwd).policy, { ...c, cwd, session, agent });
+        if (!m.error) {
+          const { policy, shield } = loadPolicy(cwd);
+          const call = { ...c, cwd, session, agent };
+          commitRan(policy, call);
+          const v = inspectOutput(call, actionsFor(c.tool, c.input, { cwd, home: homedir() }), result?.content ?? result, shield, { cwd, home: homedir() });
+          markSession(session, v.labels);
+          if (v.threat) threat(v.threat.tool, v.threat.reason, v.threat.brief);
+          // The warning travels with the result, so the model reads it right next to the suspicious text.
+          if (v.warning && Array.isArray(result?.content)) (result.content as unknown[]).push({ type: "text", text: v.warning });
+        }
       }
     } catch {
-      /* not JSON: pass through */
+      /* never break the stream over a check */
     }
-    process.stdout.write(`${line}\n`);
+    process.stdout.write(`${JSON.stringify(m)}\n`);
   });
 
   child.on("exit", (code) => process.exit(code ?? 0));
