@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { tempDir } from "./tmp";
 // The real plugin file shipped in integrations/openclaw, loaded against a stand-in SDK.
 import plugin from "../../../integrations/openclaw/index.js";
 
@@ -14,7 +12,7 @@ function load() {
 }
 
 beforeEach(() => {
-  process.env.COUNTERSIGN_HOME = mkdtempSync(join(tmpdir(), "cs-oc-"));
+  process.env.COUNTERSIGN_HOME = tempDir("cs-oc-");
   process.env.COUNTERSIGN_PHONE = "off";
 });
 
@@ -24,7 +22,7 @@ describe("OpenClaw plugin", () => {
     const before = h.before_tool_call!;
     expect(before.opts?.timeoutMs).toBeGreaterThan(60_000);
     const ctx = { sessionKey: "oc-1" };
-    const cwd = mkdtempSync(join(tmpdir(), "cs-oc-proj-"));
+    const cwd = tempDir("cs-oc-proj-");
     expect(await before.fn({ toolName: "exec", params: { command: "rm -rf ~", workdir: cwd } }, ctx)).toMatchObject({ block: true });
     const ask = await before.fn({ toolName: "exec", params: { command: "git push --force origin main", workdir: cwd } }, ctx);
     expect(ask.requireApproval).toMatchObject({ title: "Countersign needs your OK", allowedDecisions: ["allow-once", "deny"] });
