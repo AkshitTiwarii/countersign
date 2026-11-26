@@ -35,6 +35,7 @@ export const PACKS: Record<string, Pack> = {
         "fs::permissions": ask,
         "secret::read": {},
         "net::upload": { sink: "third_party" },
+        "net::destructive_api": { approve: "always", sink: "third_party" },
         "exec::remote_script": ask,
         "git::push": { approve_above: { force: 0, protected: 0 } },
         "git::discard": ask,
