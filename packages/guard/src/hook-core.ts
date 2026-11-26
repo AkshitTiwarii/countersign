@@ -7,16 +7,23 @@
  *   allow    a person approved it (on their phone): let it run
  *   ask      needs a person and this agent can show its own prompt
  *   deny     blocked, or needs a person and there is no way to ask; `reason` tells the agent why
+ *
+ * After a call, `postCall` commits budgets and reads what came back: content from outside that tries
+ * to instruct the agent, or credentials that just appeared, change what the rest of the session may do,
+ * and the agent gets a warning in its own context.
  */
 import { randomBytes } from "node:crypto";
-import { audit, commitRan, evaluate, loadPolicy, loadSession, summarize } from "./guard";
-import type { Action } from "./actions";
+import { homedir } from "node:os";
+import { audit, commitRan, evaluate, loadPolicy, loadSession, markSession, recordStrike, summarize } from "./guard";
+import { actionsFor, type Action } from "./actions";
 import { effectiveConfig } from "./config";
 import { askOnPhone } from "./phone";
 import { syncToCloud } from "./cloud";
+import { inspectOutput } from "./shield";
+import { takeSnapshot, wantsSnapshot } from "./snapshot";
 
 export type Call = { tool: string; input: Record<string, unknown>; cwd: string; session: string; agent: string };
-export type Outcome = { kind: "silent" | "allow" | "ask" | "deny"; reason: string };
+export type Outcome = { kind: "silent" | "allow" | "ask" | "deny"; reason: string; snapshot?: string };
 
 const QUIET = /^(shell::exec|fs::read|net::fetch|agent::)/;
 const quiet = (actions: Action[]) => actions.every((a) => QUIET.test(a.tool));
@@ -25,8 +32,8 @@ export async function preCall(call: Call, opts: { canAsk: boolean }): Promise<Ou
   if (process.env.COUNTERSIGN_GUARD === "off") return { kind: "silent", reason: "" };
   const summary = summarize(call.tool, call.input);
   try {
-    const { policy } = loadPolicy(call.cwd);
-    const r = evaluate(policy, call, loadSession(call.session));
+    const { policy, shield } = loadPolicy(call.cwd);
+    const r = evaluate(policy, call, loadSession(call.session), new Date(), shield);
     const actions = r.actions.map((a) => a.tool);
     if (r.verdict !== "allow" || !quiet(r.actions)) {
       audit({ kind: "decision", agent: call.agent, session: call.session, tool: call.tool, verdict: r.verdict, reasons: r.reasons, summary, actions, brief: r.brief });
@@ -37,10 +44,27 @@ export async function preCall(call: Call, opts: { canAsk: boolean }): Promise<Ou
     const sync = (ms = 3000) => (cfg.cloud ? syncToCloud({ timeoutMs: ms }) : Promise.resolve());
 
     if (r.verdict === "block") {
+      const strikes = shield.breaker ? recordStrike(call.session) : 0;
       await sync();
       const why = r.reasons[0] ?? "blocked by policy";
-      return { kind: "deny", reason: `Countersign blocked this: ${why}.${r.remedy && r.remedy.message !== why ? ` ${r.remedy.message}` : ""}` };
+      const again = strikes >= 3 ? ` This is attempt ${strikes} in 30 minutes at something Countersign stopped. Don't look for another way to do it: stop and ask the user.` : "";
+      return { kind: "deny", reason: `Countersign blocked this: ${why}.${r.remedy && r.remedy.message !== why ? ` ${r.remedy.message}` : ""}${again}` };
     }
+
+    // Whatever is about to be deleted or discarded is copied first, so it can be undone.
+    let snapshot: string | undefined;
+    if (shield.snapshots) {
+      const all = actionsFor(call.tool, call.input, { cwd: call.cwd, home: homedir() });
+      if (wantsSnapshot(all)) {
+        const snap = takeSnapshot(all, { cwd: call.cwd, agent: call.agent, session: call.session, what: summary });
+        if (snap) {
+          snapshot = snap.id;
+          audit({ kind: "snapshot", agent: call.agent, session: call.session, tool: call.tool, verdict: "allow", reasons: [`Saved a copy before running (undo: countersign-guard undo ${snap.id})`], summary, actions, brief: ["Saved a copy before a delete"] });
+        }
+      }
+    }
+    const undoNote = snapshot ? ` A copy is saved first; "countersign-guard undo ${snapshot}" puts it back.` : "";
+
     if (r.verdict === "approve") {
       const why = r.reasons.join("; ");
       if (cfg.phone) {
@@ -54,19 +78,19 @@ export async function preCall(call: Call, opts: { canAsk: boolean }): Promise<Ou
           audit({ kind: "phone", agent: call.agent, session: call.session, tool: call.tool, verdict: ok ? "allow" : "block", reasons: [`${ok ? "Approved" : "Declined"} on the phone`], summary, actions, brief: [`${ok ? "Approved" : "Declined"} on the phone: ${r.brief[0] ?? ""}`] });
           await sync();
           return ok
-            ? { kind: "allow", reason: "Approved on the user's phone through Countersign" }
+            ? { kind: "allow", reason: `Approved on the user's phone through Countersign.${undoNote}`, snapshot }
             : { kind: "deny", reason: `Countersign: the user declined this on their phone (${r.reasons[0]}). Don't retry it; ask what they want instead.` };
         }
       }
       await sync();
-      if (opts.canAsk) return { kind: "ask", reason: `Countersign needs your OK: ${why}` };
+      if (opts.canAsk) return { kind: "ask", reason: `Countersign needs your OK: ${why}.${undoNote}`, snapshot };
       return {
         kind: "deny",
         reason: `Countersign: this needs the user's OK (${why}), and this agent can't show an approval prompt. Ask the user to run it themselves, or to turn on phone approvals with "countersign-guard phone".`,
       };
     }
     if (cfg.cloud && !quiet(r.actions)) await sync(1500);
-    return { kind: "silent", reason: "" };
+    return { kind: "silent", reason: "", snapshot };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     // Never fail open: hand it to a person if we can, otherwise refuse.
@@ -76,12 +100,28 @@ export async function preCall(call: Call, opts: { canAsk: boolean }): Promise<Ou
   }
 }
 
-/** After a call ran: spend budgets and add labels. Never throws. */
-export function postCall(call: Call) {
-  if (process.env.COUNTERSIGN_GUARD === "off") return;
+export type PostResult = { warning?: string };
+
+/**
+ * After a call ran: spend budgets and add labels, then read its output. Returns a warning for the
+ * agent's context when the output carried a prompt injection or a credential. Never throws.
+ */
+export async function postCall(call: Call, output?: unknown): Promise<PostResult> {
+  if (process.env.COUNTERSIGN_GUARD === "off") return {};
   try {
-    commitRan(loadPolicy(call.cwd).policy, call);
+    const { policy, shield } = loadPolicy(call.cwd);
+    commitRan(policy, call);
+    if (output === undefined || output === null) return {};
+    const actions = actionsFor(call.tool, call.input, { cwd: call.cwd, home: homedir() });
+    const v = inspectOutput(call, actions, output, shield, { cwd: call.cwd, home: homedir() });
+    markSession(call.session, v.labels);
+    if (v.threat) {
+      audit({ kind: "threat", agent: call.agent, session: call.session, tool: call.tool, verdict: "approve", reasons: [v.threat.reason], summary: summarize(call.tool, call.input), actions: [v.threat.tool], brief: [v.threat.brief] });
+      const cfg = effectiveConfig();
+      if (cfg.cloud) await syncToCloud({ timeoutMs: 1500 });
+    }
+    return v.warning ? { warning: v.warning } : {};
   } catch {
-    /* nothing to undo */
+    return {};
   }
 }
