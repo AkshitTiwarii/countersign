@@ -44,7 +44,8 @@ export function findPolicyFile(cwd: string): string | null {
 /** Built-in packs, then the file's own rules on top. `packs:` in the file picks which packs apply. */
 export function loadPolicy(cwd: string): { policy: CompiledPolicy; source: string; shield: ShieldOptions } {
   const file = findPolicyFile(cwd);
-  const own = file ? ((parseYaml(readFileSync(file, "utf8")) ?? {}) as PolicyFile) : {};
+  // The ignore hint stops bundlers (the hosted connector) tracing the whole project from this runtime path.
+  const own = file ? ((parseYaml(readFileSync(/*turbopackIgnore: true*/ file, "utf8")) ?? {}) as PolicyFile) : {};
   const { packs = DEFAULT_PACKS, shield = {}, ...rules } = own;
   const merged = mergePolicies([packPolicy(packs), rules]);
   const parsed = parsePolicy(merged);
@@ -111,12 +112,12 @@ const RANK: Record<Decision["verdict"], number> = { allow: 0, override: 0, appro
 
 export function evaluate(
   policy: CompiledPolicy,
-  call: { tool: string; input: Record<string, unknown>; cwd: string; session: string; agent: string },
+  call: { tool: string; input: Record<string, unknown>; cwd: string; session: string; agent: string; sandbox?: boolean },
   state: SessionState & { strikes?: number[] },
   now = new Date(),
   shield: ShieldOptions | false = SHIELD_DEFAULTS,
 ): GuardResult & { decisions: Decision[]; findings: Finding[] } {
-  const shellCtx = { cwd: call.cwd, home: homedir() };
+  const shellCtx = { cwd: call.cwd, home: call.sandbox ? "/home/user" : homedir(), files: !call.sandbox };
   const everything = actionsFor(call.tool, call.input, shellCtx);
   const actions = policy.default !== "allow" ? everything : everything.filter((a) => policy.tools[a.tool] || policy.allow.includes(a.tool));
   const findings = shield ? inspectCall(call, everything, state, shield, shellCtx, now.getTime()) : [];
