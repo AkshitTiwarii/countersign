@@ -38,7 +38,7 @@ export function toEvent(e: AuditEntry) {
   };
 }
 
-export async function syncToCloud(opts: { timeoutMs?: number; fetchImpl?: typeof fetch } = {}): Promise<{ sent: number; error?: string }> {
+export async function syncToCloud(opts: { timeoutMs?: number; fetchImpl?: typeof fetch; announce?: boolean } = {}): Promise<{ sent: number; error?: string }> {
   const cfg = effectiveConfig().cloud;
   if (!cfg) return { sent: 0 };
   let cursor = 0;
@@ -48,7 +48,8 @@ export async function syncToCloud(opts: { timeoutMs?: number; fetchImpl?: typeof
     /* first sync */
   }
   const batch = readAudit().filter((e) => e.seq > cursor).slice(0, 200);
-  if (!batch.length) return { sent: 0 };
+  // `announce` posts even with nothing new, so `login` proves the key and URL work and the machine shows up.
+  if (!batch.length && !opts.announce) return { sent: 0 };
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 2500);
   try {
@@ -59,7 +60,7 @@ export async function syncToCloud(opts: { timeoutMs?: number; fetchImpl?: typeof
       signal: ctrl.signal,
     });
     if (!res.ok) return { sent: 0, error: `dashboard responded ${res.status}` };
-    writeFileSync(cursorFile(), JSON.stringify({ seq: batch.at(-1)!.seq }));
+    if (batch.length) writeFileSync(cursorFile(), JSON.stringify({ seq: batch.at(-1)!.seq }));
     return { sent: batch.length };
   } catch (e) {
     return { sent: 0, error: e instanceof Error ? e.message : String(e) };
