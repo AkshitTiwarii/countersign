@@ -8,6 +8,16 @@ importers:
 
   .: {}
 
+  examples/incident-replays:
+    dependencies:
+      '@countersign/guard':
+        specifier: workspace:*
+        version: link:../../packages/guard
+    devDependencies:
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+
   examples/refund-demo:
     dependencies:
       '@countersign/core':
