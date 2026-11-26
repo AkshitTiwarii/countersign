@@ -4,3 +4,8 @@ export { PACKS, DEFAULT_PACKS, mergePolicies, packPolicy } from "./packs";
 export { evaluate, commitRan, loadPolicy, loadSession, audit, readAudit, verifyAudit, guardHome, type GuardResult, type Verdict } from "./guard";
 export { handleClaudeCodeHook } from "./claude-code";
 export { describe, reasonFor } from "./describe";
+export { readConfig, writeConfig, effectiveConfig, type GuardConfig } from "./config";
+export { askOnPhone, sendNotification, newTopic, type PhoneConfig } from "./phone";
+export { syncToCloud, toEvent, serverName } from "./cloud";
+export { preCall, postCall, type Call, type Outcome } from "./hook-core";
+export { handleGeminiHook, handleAntigravityHook, geminiTool } from "./gemini";
