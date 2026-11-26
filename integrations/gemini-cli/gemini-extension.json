@@ -1,6 +1,6 @@
 {
   "name": "countersign",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Stops Gemini from wrecking your machine or your repo: blocks deletes outside the project, secrets leaving after they're read, and asks before force-pushes, publishes, deploys and destructive database commands.",
   "contextFileName": "GEMINI.md"
 }
