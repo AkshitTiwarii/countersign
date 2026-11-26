@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { tempDir } from "./tmp";
 
 /** Drives `countersign-guard mcp` (the built bundle) around a fake Gmail server, as an MCP client would. */
 function client(elicitation: boolean) {
   const proc = spawn(process.execPath, [join(__dirname, "..", "dist", "countersign-guard.mjs"), "mcp", "--name", "gmail", "--", process.execPath, join(__dirname, "fixtures", "fake-gmail.mjs")], {
-    env: { ...process.env, COUNTERSIGN_HOME: mkdtempSync(join(tmpdir(), "cs-mcp-")), COUNTERSIGN_PHONE: "off" },
+    env: { ...process.env, COUNTERSIGN_HOME: tempDir("cs-mcp-"), COUNTERSIGN_PHONE: "off" },
     stdio: ["pipe", "pipe", "inherit"],
   });
   const waiting = new Map<string | number, (m: any) => void>();
