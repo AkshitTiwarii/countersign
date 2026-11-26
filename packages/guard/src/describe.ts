@@ -18,6 +18,7 @@ export function describe(a: Action): string {
     }
     case "fs::write":
       if (x.system) return `Changes a system or startup file: ${x.path}`;
+      if (x.persist) return `Makes something run automatically later (${x.path})`;
       if (x.secret) return `Writes a secrets file: ${x.path}`;
       return x.outside ? `Writes outside this project: ${x.path}` : `Writes ${x.path}`;
     case "fs::permissions":
@@ -26,6 +27,14 @@ export function describe(a: Action): string {
       return `Reads secrets: ${list(x.paths)}`;
     case "exec::remote_script":
       return "Runs a script straight from the internet";
+    case "exec::obfuscated":
+      return `Runs encoded commands it doesn't show you. Decoded, they are: ${String(x.decoded ?? "").replace(/\s+/g, " ").slice(0, 120)}`;
+    case "sys::persistence":
+      return `Sets something to start by itself (${x.command})`;
+    case "secret::commit":
+      return `Adds a secrets file to git: ${list(x.paths)}`;
+    case "pkg::install":
+      return `Installs ${list(x.packages) || "packages"}`;
     case "net::upload":
       return `Sends data to ${x.host || "another machine"}`;
     case "net::destructive_api":
@@ -81,7 +90,10 @@ export function brief(a: Action, d: Decision): string {
   const x = a.args;
   const generic: Record<string, string> = {
     "fs::delete": x.recursive ? (x.outside ? "Deletes a folder tree outside the project" : "Deletes a folder and everything in it") : "Deletes files",
-    "fs::write": x.system ? "Changes a system or startup file" : x.secret ? "Writes a secrets file" : "Writes a file outside the project",
+    "fs::write": x.system ? "Changes a system or startup file" : x.persist ? "Makes something run automatically later" : x.secret ? "Writes a secrets file" : "Writes a file outside the project",
+    "exec::obfuscated": "Runs encoded commands",
+    "sys::persistence": "Sets something to start by itself",
+    "secret::commit": "Adds a secrets file to git",
     "fs::permissions": "Changes file permissions",
     "secret::read": "Reads secrets",
     "exec::remote_script": "Runs a script straight from the internet",
