@@ -196,7 +196,7 @@ async function main() {
       const cfg = readConfig();
       cfg.cloud = { url: url.replace(/\/$/, ""), key };
       writeConfig(cfg);
-      const r = await syncToCloud({ timeoutMs: 8000 });
+      const r = await syncToCloud({ timeoutMs: 8000, announce: true });
       console.log(r.error ? `${c.warn("Saved, but the dashboard didn't accept it yet:")} ${r.error}` : `${c.ok("Connected.")} This machine shows up as ${c.b(serverName())}. Sent ${r.sent} past decisions.`);
       return;
     }
