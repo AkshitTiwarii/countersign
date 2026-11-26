@@ -1,6 +1,6 @@
 {
   "name": "@countersign/openclaw",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Countersign for OpenClaw: blocks irreversible actions, asks you before risky ones, caps bulk email and file deletes, and keeps secrets from leaving.",
   "license": "Apache-2.0",
   "type": "module",
