@@ -23,12 +23,13 @@ export function toEvent(e: AuditEntry) {
   return {
     seq: e.seq,
     ts: e.ts,
-    kind: "decision",
+    // Prompt injections found in what an agent read are threats, not decisions: nothing was stopped yet.
+    kind: e.kind === "threat" ? "threat" : "decision",
     decision_id: `guard-${e.hash.slice(0, 24)}`,
     // The plain action (for example db::destructive), not the agent's tool name, so the dashboard groups by risk.
     tool: (e.actions?.find((a) => !/^(shell::exec|fs::read|net::fetch|agent::)/.test(a)) ?? e.tool).slice(0, 200),
     verdict: e.verdict,
-    status: STATUS[e.verdict] ?? "allowed",
+    status: e.kind === "threat" ? "flagged" : (STATUS[e.verdict] ?? "allowed"),
     enforced: true,
     principal: e.agent,
     session_hash: sha(`countersign:${e.session}`).slice(0, 16),
@@ -48,20 +49,25 @@ export async function syncToCloud(opts: { timeoutMs?: number; fetchImpl?: typeof
     /* first sync */
   }
   const batch = readAudit().filter((e) => e.seq > cursor).slice(0, 200);
+  // Undo snapshots stay on this machine; only their absence from the batch moves the cursor.
+  const events = batch.filter((e) => e.kind !== "snapshot").map(toEvent);
   // `announce` posts even with nothing new, so `login` proves the key and URL work and the machine shows up.
-  if (!batch.length && !opts.announce) return { sent: 0 };
+  if (!events.length && !opts.announce) {
+    if (batch.length) writeFileSync(cursorFile(), JSON.stringify({ seq: batch.at(-1)!.seq }));
+    return { sent: 0 };
+  }
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 2500);
   try {
     const res = await (opts.fetchImpl ?? fetch)(`${cfg.url.replace(/\/$/, "")}/api/v1/ingest`, {
       method: "POST",
       headers: { authorization: `Bearer ${cfg.key}`, "content-type": "application/json" },
-      body: JSON.stringify({ server_name: serverName(), engine_version: ENGINE_VERSION, events: batch.map(toEvent) }),
+      body: JSON.stringify({ server_name: serverName(), engine_version: ENGINE_VERSION, events }),
       signal: ctrl.signal,
     });
     if (!res.ok) return { sent: 0, error: `dashboard responded ${res.status}` };
     if (batch.length) writeFileSync(cursorFile(), JSON.stringify({ seq: batch.at(-1)!.seq }));
-    return { sent: batch.length };
+    return { sent: events.length };
   } catch (e) {
     return { sent: 0, error: e instanceof Error ? e.message : String(e) };
   } finally {
