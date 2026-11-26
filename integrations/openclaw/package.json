@@ -1,0 +1,10 @@
+{
+  "name": "@countersign/openclaw",
+  "version": "0.1.0",
+  "description": "Countersign for OpenClaw: blocks irreversible actions, asks you before risky ones, caps bulk email and file deletes, and keeps secrets from leaving.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "files": ["index.js", "index.d.ts", "openclaw.plugin.json", "lib", "skills", "README.md"],
+  "openclaw": { "extensions": ["./index.js"] },
+  "repository": { "type": "git", "url": "https://github.com/AkshitTiwarii/countersign", "directory": "integrations/openclaw" }
+}
