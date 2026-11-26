@@ -28,6 +28,8 @@ export function describe(a: Action): string {
       return "Runs a script straight from the internet";
     case "net::upload":
       return `Sends data to ${x.host || "another machine"}`;
+    case "net::destructive_api":
+      return `Calls an API to delete something at ${x.host || "another service"}`;
     case "git::push":
       return x.force ? `Force-pushes to ${x.branch || "a branch"}, which can overwrite other people's work` : `Pushes to ${x.branch}, a protected branch`;
     case "git::discard":
@@ -72,4 +74,42 @@ export function reasonFor(a: Action, d: Decision): string {
   if (/^no rule|^tool denied/.test(r)) return `${describe(a)}, which this policy never allows`;
   if (/^hidden characters/.test(r)) return "The request contains invisible characters";
   return r || describe(a);
+}
+
+/** The same, without paths, commands, statements or hosts: safe to send to a dashboard. */
+export function brief(a: Action, d: Decision): string {
+  const x = a.args;
+  const generic: Record<string, string> = {
+    "fs::delete": x.recursive ? (x.outside ? "Deletes a folder tree outside the project" : "Deletes a folder and everything in it") : "Deletes files",
+    "fs::write": x.system ? "Changes a system or startup file" : x.secret ? "Writes a secrets file" : "Writes a file outside the project",
+    "fs::permissions": "Changes file permissions",
+    "secret::read": "Reads secrets",
+    "exec::remote_script": "Runs a script straight from the internet",
+    "net::upload": "Sends data off the machine",
+    "net::destructive_api": "Calls an API to delete something",
+    "git::push": x.force ? "Force-pushes" : "Pushes to a protected branch",
+    "git::discard": "Throws away unsaved work",
+    "git::delete_branch": "Deletes a branch",
+    "git::rewrite_history": "Rewrites git history",
+    "git::merge": "Merges a pull request",
+    "git::delete_repo": "Deletes a repository",
+    "db::destructive": "Runs a destructive database command",
+    "infra::change": x.destroy ? "Destroys live infrastructure" : "Changes live infrastructure",
+    "pkg::publish": "Publishes a package",
+    "disk::wipe": "Wipes a disk",
+    "sys::power": "Shuts down or restarts the machine",
+  };
+  let base = generic[a.tool];
+  if (!base) {
+    const m = a.tool.match(/^(\w+)::(pay|delete|share|send|write)$/);
+    const verbs: Record<string, string> = { pay: "Moves money", delete: "Deletes", share: "Shares or changes access", send: "Sends", write: "Changes" };
+    base = m ? `${verbs[m[2]!]} ${m[1] === "money" ? "" : m[1]} through ${x.server}`.replace(/\s+/g, " ") : a.tool;
+  }
+  const r = d.reasons[0] ?? "";
+  if (d.verdict !== "block") return base;
+  if (/session carries/.test(r)) return `${base} after the session read secrets`;
+  if (/budget .* exceeded/.test(r)) return `${base}: limit reached`;
+  if (/^no rule|^tool denied/.test(r)) return `${base}: never allowed`;
+  // Guard messages come from the policy and describe the rule, not the data.
+  return r || base;
 }
