@@ -23,6 +23,7 @@ import { vetInstructions, vetTools, type McpTool } from "./mcp-vet";
 import { effectiveConfig } from "./config";
 import { askOnPhone } from "./phone";
 import { syncToCloud } from "./cloud";
+import { reportNote } from "./report";
 
 type Msg = { jsonrpc?: string; id?: string | number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: unknown };
 
@@ -74,9 +75,11 @@ export function runMcpGuard(opts: { name: string; command: string; args: string[
       const { policy, shield } = loadPolicy(cwd);
       const r = evaluate(policy, call, loadSession(session), new Date(), shield);
       if (r.verdict !== "allow") audit({ kind: "decision", agent, session, tool: call.tool, verdict: r.verdict, reasons: r.reasons, summary, actions: r.actions.map((a) => a.tool), brief: r.brief });
+      const report = (verdict: "block" | "approve") =>
+        reportNote({ verdict, actions: r.actions.filter((a) => a.verdict === verdict).map((a) => a.tool), brief: r.brief, agent: "mcp" });
       if (r.verdict === "block") {
         void syncToCloud({ timeoutMs: 1500 });
-        return refuse(m.id, `Countersign blocked this: ${r.reasons[0]}.${r.remedy ? ` ${r.remedy.message}` : ""}`);
+        return refuse(m.id, `Countersign blocked this: ${r.reasons[0]}.${r.remedy ? ` ${r.remedy.message}` : ""}${report("block")}`);
       }
       if (r.verdict === "approve") {
         const why = r.reasons.join("; ");
@@ -96,7 +99,7 @@ export function runMcpGuard(opts: { name: string; command: string; args: string[
             m.id,
             ok === false
               ? `Countersign: the user declined this (${why}). Don't retry it; ask them what they want instead.`
-              : `Countersign: this needs a person's OK (${why}), and this app can't show an approval prompt. Ask the user to do it, or to turn on phone approvals with "countersign-guard phone".`,
+              : `Countersign: this needs a person's OK (${why}), and this app can't show an approval prompt. Ask the user to do it, or to turn on phone approvals with "countersign-guard phone".${report("approve")}`,
           );
         }
       }
