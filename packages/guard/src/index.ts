@@ -11,7 +11,7 @@ export { handleClaudeCodeHook } from "./claude-code";
 export { describe, reasonFor } from "./describe";
 export { readConfig, writeConfig, effectiveConfig, type GuardConfig } from "./config";
 export { askOnPhone, sendNotification, newTopic, type PhoneConfig } from "./phone";
-export { syncToCloud, toEvent, serverName } from "./cloud";
+export { syncToCloud, toEvent, serverName, redeemSetupCode } from "./cloud";
 export { preCall, postCall, type Call, type Outcome, type PostResult } from "./hook-core";
 export { handleGeminiHook, handleAntigravityHook, geminiTool } from "./gemini";
 export { reportLink, reportNote, reportLinkEnabled, REPORT_URL } from "./report";
