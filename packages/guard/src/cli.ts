@@ -22,7 +22,7 @@ import { evaluate, findPolicyFile, guardHome, loadPolicy, readAudit, verifyAudit
 import { PACKS } from "./packs";
 import { readConfig, writeConfig, effectiveConfig } from "./config";
 import { newTopic, sendNotification } from "./phone";
-import { syncToCloud, serverName } from "./cloud";
+import { redeemSetupCode, syncToCloud, serverName } from "./cloud";
 import { runMcpGuard } from "./mcp";
 import { describeSnapshot, listSnapshots, relativeTo, restoreSnapshot } from "./snapshot";
 import { readPins, trustServer } from "./mcp-vet";
@@ -246,10 +246,13 @@ async function main() {
       return runMcpGuard({ name: name.replace(/[^A-Za-z0-9_-]/g, "-"), command: args[sep + 1]!, args: args.slice(sep + 2) });
     }
     case "login": {
-      const key = args.find((a) => a.startsWith("csk_"));
       const ui = args.indexOf("--url");
       const url = ui >= 0 ? args[ui + 1] : undefined;
-      if (!key || !url) throw new Error("usage: countersign-guard login csk_... --url https://your-dashboard (both are in Settings on the dashboard)");
+      const si = args.indexOf("--setup");
+      const setup = si >= 0 ? args[si + 1] : args.find((a) => a.startsWith("css_"));
+      // A setup code from "Set up with your agent" is traded for a key here, so the key is never shown.
+      const key = setup && url ? await redeemSetupCode(url, setup) : args.find((a) => a.startsWith("csk_"));
+      if (!key || !url) throw new Error("usage: countersign-guard login csk_... --url https://your-dashboard (both are in Settings on the dashboard), or login --setup css_... --url ... from Get started");
       const cfg = readConfig();
       cfg.cloud = { url: url.replace(/\/$/, ""), key };
       writeConfig(cfg);
@@ -343,10 +346,16 @@ undo:      ${listSnapshots().length} saved copies (countersign-guard undo)`);
   mcp --name <server> -- <command>   wrap any stdio MCP server (Claude Desktop, Cursor, Gemini CLI, Codex)
   phone [--server url] [--wait 60]   approve from your phone (ntfy); phone test | phone off
   login csk_... --url <dashboard>    send decisions to your dashboard (optional)
+  login --setup css_... --url <dash>  same, with a one-time code from Get started (the key is never shown)
   status                             what's on
 
 Policy: ${findPolicyFile(process.cwd()) ?? "built-in packs"} · data: ${guardHome()}`);
   }
 }
 
-await main();
+// A plain one-line reason for people and agents; the stack only when asked for.
+await main().catch((e: unknown) => {
+  if (process.env.COUNTERSIGN_DEBUG) console.error(e);
+  else console.error(`countersign-guard: ${e instanceof Error ? e.message : String(e)}`);
+  process.exitCode = 1;
+});
