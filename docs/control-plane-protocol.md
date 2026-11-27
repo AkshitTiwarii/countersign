@@ -8,7 +8,7 @@ How a self-hosted Countersign decision server reports to the hosted dashboard (t
 
 ```yaml
 control_plane:
-  url: https://countersign.dev        # the website origin
+  url: https://countersign.cv         # the website origin
   key: ${COUNTERSIGN_CLOUD_KEY}       # a workspace ingest key, created in the dashboard (starts with "csk_")
   server_name: prod-eu-1              # shown in the dashboard
 ```
