@@ -14,3 +14,4 @@ export { askOnPhone, sendNotification, newTopic, type PhoneConfig } from "./phon
 export { syncToCloud, toEvent, serverName } from "./cloud";
 export { preCall, postCall, type Call, type Outcome, type PostResult } from "./hook-core";
 export { handleGeminiHook, handleAntigravityHook, geminiTool } from "./gemini";
+export { reportLink, reportNote, reportLinkEnabled, REPORT_URL } from "./report";
