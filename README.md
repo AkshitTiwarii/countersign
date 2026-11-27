@@ -62,6 +62,10 @@ Rules judge one call at a time. Attacks on agents rarely look like one bad call,
 
 `countersign-guard phone` sends approvals to the free ntfy app (no account, self-hostable) with Approve and Deny buttons. No answer in time and your agent asks you on screen instead, so a missed notification never approves anything.
 
+### Tell us when it's wrong
+
+Every block and ask ends with a link to [countersign.cv/report](https://countersign.cv/report). It carries the verdict, the rule's action names (like `fs::delete`) and a reason with no details: never your command, paths or files, and opening it sends nothing. One click says "this was safe" or "this should have been blocked", and each report shapes the next rules. Turn it off with `COUNTERSIGN_REPORT_LINK=off` or `"report_link": false` in `~/.countersign/config.json`.
+
 ### It would have stopped these
 
 [Four real incidents](docs/incidents.md), from Replit's deleted production database to the agent that wiped a company's database and backups in 9 seconds, replayed through the default rules. Each is stopped at the step that couldn't be undone. Run them with `pnpm --filter incident-replays replay`.
