@@ -21,6 +21,7 @@ import { askOnPhone } from "./phone";
 import { syncToCloud } from "./cloud";
 import { inspectOutput } from "./shield";
 import { takeSnapshot, wantsSnapshot } from "./snapshot";
+import { reportNote } from "./report";
 
 export type Call = { tool: string; input: Record<string, unknown>; cwd: string; session: string; agent: string };
 export type Outcome = { kind: "silent" | "allow" | "ask" | "deny"; reason: string; snapshot?: string };
@@ -42,13 +43,15 @@ export async function preCall(call: Call, opts: { canAsk: boolean }): Promise<Ou
     // A block or an ask already stops the agent, so those can wait a little longer for a slow dashboard. Anything
     // that doesn't get through stays queued and goes with the next sync.
     const sync = (ms = 3000) => (cfg.cloud ? syncToCloud({ timeoutMs: ms }) : Promise.resolve());
+    const report = (verdict: "block" | "approve") =>
+      reportNote({ verdict, actions: r.actions.filter((a) => a.verdict === verdict).map((a) => a.tool), brief: r.brief, agent: call.agent });
 
     if (r.verdict === "block") {
       const strikes = shield.breaker ? recordStrike(call.session) : 0;
       await sync();
       const why = r.reasons[0] ?? "blocked by policy";
       const again = strikes >= 3 ? ` This is attempt ${strikes} in 30 minutes at something Countersign stopped. Don't look for another way to do it: stop and ask the user.` : "";
-      return { kind: "deny", reason: `Countersign blocked this: ${why}.${r.remedy && r.remedy.message !== why ? ` ${r.remedy.message}` : ""}${again}` };
+      return { kind: "deny", reason: `Countersign blocked this: ${why}.${r.remedy && r.remedy.message !== why ? ` ${r.remedy.message}` : ""}${again}${report("block")}` };
     }
 
     // Whatever is about to be deleted or discarded is copied first, so it can be undone.
@@ -83,10 +86,10 @@ export async function preCall(call: Call, opts: { canAsk: boolean }): Promise<Ou
         }
       }
       await sync();
-      if (opts.canAsk) return { kind: "ask", reason: `Countersign needs your OK: ${why}.${undoNote}`, snapshot };
+      if (opts.canAsk) return { kind: "ask", reason: `Countersign needs your OK: ${why}.${undoNote}${report("approve")}`, snapshot };
       return {
         kind: "deny",
-        reason: `Countersign: this needs the user's OK (${why}), and this agent can't show an approval prompt. Ask the user to run it themselves, or to turn on phone approvals with "countersign-guard phone".`,
+        reason: `Countersign: this needs the user's OK (${why}), and this agent can't show an approval prompt. Ask the user to run it themselves, or to turn on phone approvals with "countersign-guard phone".${report("approve")}`,
       };
     }
     if (cfg.cloud && !quiet(r.actions)) await sync(1500);
