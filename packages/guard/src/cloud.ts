@@ -74,3 +74,30 @@ export async function syncToCloud(opts: { timeoutMs?: number; fetchImpl?: typeof
     clearTimeout(t);
   }
 }
+
+/**
+ * Trades a one-time setup code (from "Set up with your agent" on the dashboard) for an API key. The
+ * key goes straight into the guard's config and is never printed, so an agent running the setup
+ * never sees it.
+ */
+export async function redeemSetupCode(url: string, code: string, opts: { fetchImpl?: typeof fetch; timeoutMs?: number } = {}): Promise<string> {
+  if (!/^css_[A-Za-z0-9_-]{20,100}$/.test(code)) throw new Error("that isn't a setup code (css_...). Copy a fresh prompt from Get started on the dashboard.");
+  if (!/^https:\/\//.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(url)) throw new Error("the dashboard URL must start with https://");
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 10_000);
+  try {
+    const res = await (opts.fetchImpl ?? fetch)(`${url.replace(/\/$/, "")}/api/v1/setup/redeem`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, machine: serverName().replace(/\.guard$/, "") }),
+      signal: ctrl.signal,
+    });
+    const body = (await res.json().catch(() => ({}))) as { key?: unknown; error?: unknown };
+    if (!res.ok || typeof body.key !== "string" || !/^csk_[A-Za-z0-9_-]{20,100}$/.test(body.key)) {
+      throw new Error(typeof body.error === "string" ? body.error : `the dashboard answered ${res.status}`);
+    }
+    return body.key;
+  } finally {
+    clearTimeout(t);
+  }
+}
