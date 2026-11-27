@@ -12,6 +12,8 @@ export type GuardConfig = {
   cloud?: { url: string; key: string };
   /** Phone approvals through ntfy (https://ntfy.sh or your own server). */
   phone?: { server: string; topic: string; reply: string; wait_seconds: number; token?: string; send_details?: boolean };
+  /** false turns off the "got this wrong?" link on blocks and asks. */
+  report_link?: boolean;
 };
 
 const file = () => join(guardHome(), "config.json");
