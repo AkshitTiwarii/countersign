@@ -606,9 +606,13 @@ function classifyWords(tokens: string[], ctx: ShellContext, depth: number): Acti
     case "firebase":
     case "vercel":
     case "netlify":
-    case "heroku": {
+    case "heroku":
+    case "gsutil":
+    case "rclone": {
       const line = args.join(" ");
-      const destroy = /\b(delete|destroy|terminate|remove|rm|purge|deprovision)\b/i.test(line);
+      // rb is "remove bucket" (aws s3 rb, gsutil rb); rmdirs, deletefile and purge are rclone's deletes.
+      // rclone sync deletes whatever the destination has that the source doesn't.
+      const destroy = /\b(delete|destroy|terminate|remove|rm|rb|rmdirs?|deletefile|purge|deprovision)\b/i.test(line) || (prog === "rclone" && operands[0] === "sync");
       const change = destroy || /\b(create|update|deploy|put|set|apply|scale|attach|detach|promote|--prod)\b/i.test(line);
       if (change) out.push({ tool: "infra::change", args: { tool: prog, command: operands.slice(0, 3).join(" "), destroy: destroy ? 1 : 0 } });
       break;
