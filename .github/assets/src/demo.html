@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- One frame of the README demo. scripts/readme-assets.mjs fills FRAMES and renders #0, #1, ... to PNG, then joins them into ../demo.gif. -->
+<html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  html, body { margin:0; width:960px; height:600px; background:#0b0d12; }
+  .win { position:absolute; inset:0; display:flex; flex-direction:column; font-family:"Geist Mono", Consolas, monospace; }
+  .bar { height:40px; display:flex; align-items:center; gap:8px; padding:0 16px; background:#151922; border-bottom:1px solid #222836; color:#8b95a7; font-size:13px; }
+  .bar i { width:12px; height:12px; border-radius:50%; background:#2a3140; } .bar b { margin-left:10px; font-weight:400; }
+  .screen { flex:1; padding:18px 22px; overflow:hidden; display:flex; flex-direction:column; justify-content:flex-end; }
+  pre { margin:0; font:inherit; font-size:14px; line-height:1.6; color:#d7dde8; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .p { color:#4d8dff; } .r { color:#ff6b6b; font-weight:600; } .g { color:#3fb950; font-weight:600; } .y { color:#f5a524; font-weight:600; }
+  .b { color:#fff; font-weight:600; } .d { color:#6b7487; } .cur { display:inline-block; width:9px; height:18px; background:#d7dde8; vertical-align:-3px; }
+</style></head>
+<body><div class="win"><div class="bar"><i></i><i></i><i></i><b>countersign-guard: real commands, real decisions</b></div>
+<div class="screen"><pre id="out"></pre></div></div>
+<script>
+const FRAMES = /*FRAMES*/[];
+document.getElementById("out").innerHTML = FRAMES[Number(location.hash.slice(1)) || 0] || "";
+</script></body></html>
