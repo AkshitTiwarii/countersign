@@ -1,0 +1,36 @@
+name: Bug report
+description: Countersign decided something wrong, crashed, or a command in the docs doesn't work.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: If the bug lets an action get past a rule, please don't file it here. Use the security link instead.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options: [Claude Code plugin, Gemini CLI extension, OpenClaw plugin, Antigravity hooks, MCP wrapper, Server, SDK (TypeScript), Python client, Docs]
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: The command or tool call
+      description: The exact command, or the tool name and arguments. Remove anything private.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: decision
+    attributes:
+      label: What Countersign did, and what you expected
+      description: Paste the output of `pnpm guard check "<command>"` if you can.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and OS
+      placeholder: guard 0.2.0, Windows 11, Node 22
+    validations:
+      required: true
