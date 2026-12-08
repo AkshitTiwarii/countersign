@@ -2,6 +2,26 @@
   "name": "@countersign/sdk",
   "version": "0.1.0",
   "description": "Wrap any agent tool so every call is checked by Countersign before it runs.",
+  "keywords": [
+    "ai-agents",
+    "guardrails",
+    "security",
+    "llm",
+    "agent-safety",
+    "openai-agents",
+    "langgraph",
+    "tool-calling"
+  ],
+  "homepage": "https://countersign.cv",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AkshitTiwarii/countersign.git",
+    "directory": "packages/sdk"
+  },
+  "bugs": {
+    "url": "https://github.com/AkshitTiwarii/countersign/issues"
+  },
+  "author": "Akshit Tiwari",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./src/index.ts",
