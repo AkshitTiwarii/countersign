@@ -19,6 +19,11 @@ classifiers = [
   "Typing :: Typed",
 ]
 
+[project.urls]
+Homepage = "https://countersign.cv"
+Repository = "https://github.com/AkshitTiwarii/countersign"
+Issues = "https://github.com/AkshitTiwarii/countersign/issues"
+
 [project.optional-dependencies]
 async = ["httpx>=0.25"]
 openai-agents = ["openai-agents>=0.2"]
