@@ -2,6 +2,27 @@
   "name": "@countersign/server",
   "version": "0.1.0",
   "description": "Countersign decision server, CLI and MCP proxy.",
+  "keywords": [
+    "ai-agents",
+    "guardrails",
+    "security",
+    "llm",
+    "agent-safety",
+    "mcp",
+    "human-in-the-loop",
+    "audit-log",
+    "approvals"
+  ],
+  "homepage": "https://countersign.cv",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AkshitTiwarii/countersign.git",
+    "directory": "packages/server"
+  },
+  "bugs": {
+    "url": "https://github.com/AkshitTiwarii/countersign/issues"
+  },
+  "author": "Akshit Tiwari",
   "license": "Apache-2.0",
   "type": "module",
   "bin": {
