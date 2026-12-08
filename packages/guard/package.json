@@ -2,6 +2,27 @@
   "name": "@countersign/guard",
   "version": "0.2.0",
   "description": "Local guard for AI agents on your machine: stops destructive commands, secret leaks and risky pushes in Claude Code and other agents.",
+  "keywords": [
+    "ai-agents",
+    "guardrails",
+    "security",
+    "llm",
+    "agent-safety",
+    "claude-code",
+    "gemini-cli",
+    "mcp",
+    "hooks"
+  ],
+  "homepage": "https://countersign.cv",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AkshitTiwarii/countersign.git",
+    "directory": "packages/guard"
+  },
+  "bugs": {
+    "url": "https://github.com/AkshitTiwarii/countersign/issues"
+  },
+  "author": "Akshit Tiwari",
   "license": "Apache-2.0",
   "type": "module",
   "bin": {
