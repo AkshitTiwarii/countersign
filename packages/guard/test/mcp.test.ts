@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { tempDir } from "./tmp";
 
-/** Drives `countersign-guard mcp` (the built bundle) around a fake Gmail server, as an MCP client would. */
+/** Drives `countersign-guard mcp` (from source, so a fresh clone needs no build) around a fake Gmail server, as an MCP client would. */
 function client(elicitation: boolean) {
-  const proc = spawn(process.execPath, [join(__dirname, "..", "dist", "countersign-guard.mjs"), "mcp", "--name", "gmail", "--", process.execPath, join(__dirname, "fixtures", "fake-gmail.mjs")], {
+  const proc = spawn(process.execPath, [join(__dirname, "..", "bin", "countersign-guard.mjs"), "mcp", "--name", "gmail", "--", process.execPath, join(__dirname, "fixtures", "fake-gmail.mjs")], {
     env: { ...process.env, COUNTERSIGN_HOME: tempDir("cs-mcp-"), COUNTERSIGN_PHONE: "off" },
     stdio: ["pipe", "pipe", "inherit"],
   });
