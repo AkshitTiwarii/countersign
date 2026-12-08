@@ -25,7 +25,7 @@ Repository = "https://github.com/AkshitTiwarii/countersign"
 Issues = "https://github.com/AkshitTiwarii/countersign/issues"
 
 [project.optional-dependencies]
-async = ["httpx>=0.25"]
+async = ["httpx>=0.29.0"]
 openai-agents = ["openai-agents>=0.2"]
 langgraph = ["langgraph>=0.2", "langchain-core>=0.2"]
 dev = ["pytest>=7"]
