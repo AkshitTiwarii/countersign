@@ -6,7 +6,10 @@ Thanks for helping. Countersign needs Node 22+ and pnpm 10.
 pnpm install
 pnpm test          # every package
 pnpm typecheck
+pnpm guard check "rm -rf ~"   # what the guard decides for any command
 ```
+
+CI runs the same commands on every pull request. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Good first contributions
 
@@ -29,3 +32,9 @@ pnpm --filter @countersign/guard bundle
   the policy declares.
 - Plain language in every message a person or an agent reads.
 - One logical change per pull request, with a test that fails without it.
+
+## Pull requests
+
+- Fill in the template: what changed, why, and how you tested it.
+- Add a line to `CHANGELOG.md` under Unreleased for anything a user would notice.
+- Found a way around a rule? Report it privately first, as [SECURITY.md](SECURITY.md) describes.
