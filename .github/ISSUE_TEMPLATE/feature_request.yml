@@ -1,0 +1,22 @@
+name: Feature request
+description: A command, MCP server or kind of action Countersign should understand, or a new feature.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What went wrong, or could have
+      description: The action an agent took (or could take) that Countersign should handle.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What Countersign should do
+      description: Allow, ask or block, and why. Rules should stay deterministic, with no model in the decision.
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
