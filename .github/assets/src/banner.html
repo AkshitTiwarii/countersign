@@ -1,0 +1,38 @@
+<!doctype html>
+<!-- README banner. Rendered to ../banner-light.png and ../banner-dark.png by scripts/readme-assets.mjs (add #dark for the dark one). -->
+<html><head><meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg1:#ffffff; --bg2:#eef4ff; --glow:rgba(31,111,255,.22); --glow2:rgba(120,190,255,.28); --ink:#0b1220; --soft:#5b6576; --brand:#1f6fff; --edge:rgba(31,111,255,.45); --grain:.10; }
+  html.dark { --bg1:#05070c; --bg2:#0a1222; --glow:rgba(31,111,255,.30); --glow2:rgba(77,141,255,.16); --ink:#f4f7fb; --soft:#8b95a7; --brand:#4d8dff; --edge:rgba(77,141,255,.5); --grain:.16; }
+  html, body { margin:0; width:1280px; height:640px; background:transparent; }
+  .card { position:absolute; inset:0; border-radius:28px; overflow:hidden; font-family:Geist, "Segoe UI", system-ui, sans-serif;
+    background:
+      radial-gradient(60% 70% at 12% 100%, var(--glow2), transparent 70%),
+      radial-gradient(55% 65% at 92% 0%, var(--glow), transparent 70%),
+      linear-gradient(160deg, var(--bg1), var(--bg2)); }
+  .grain { position:absolute; inset:0; opacity:var(--grain); mix-blend-mode:multiply; }
+  html.dark .grain { mix-blend-mode:screen; }
+  .corner { position:absolute; width:44px; height:44px; border:2px solid var(--edge); }
+  .tl { top:72px; left:96px; border-right:0; border-bottom:0; } .tr { top:72px; right:96px; border-left:0; border-bottom:0; }
+  .bl { bottom:72px; left:96px; border-right:0; border-top:0; } .br { bottom:72px; right:96px; border-left:0; border-top:0; }
+  .center { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:30px; }
+  .lockup { display:flex; align-items:center; gap:26px; }
+  .lockup svg { width:118px; height:118px; color:var(--brand); }
+  .word { font-size:112px; font-weight:600; letter-spacing:-0.045em; color:var(--ink); line-height:1; }
+  .tag { font-size:30px; font-weight:500; letter-spacing:-0.02em; color:var(--ink); }
+  .tag span { color:var(--soft); }
+</style></head>
+<body><script>if (location.hash === "#dark") document.documentElement.classList.add("dark");</script>
+<div class="card">
+  <svg class="grain" width="1280" height="640"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="3" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 1 0"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>
+  <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+  <div class="center">
+    <div class="lockup">
+      <svg viewBox="0 0 32 32" fill="none"><g stroke="currentColor" stroke-width="4.6"><path d="M20.4 10.6A9 9 0 1 0 20.9 22.8"/><path d="M11.6 15.4 15 18.8 27.6 6.2" stroke-linejoin="miter"/></g></svg>
+      <div class="word">Countersign</div>
+    </div>
+    <div class="tag">The safety layer for actions <span>your AI agents can't take back.</span></div>
+  </div>
+</div></body></html>
