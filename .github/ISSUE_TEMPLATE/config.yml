@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a way around a rule (security)
+    url: https://github.com/AkshitTiwarii/countersign/security/advisories/new
+    about: Bypasses are security bugs. Please report them privately, not as a public issue.
+  - name: Questions and ideas
+    url: https://countersign.cv
+    about: The website has the FAQ and a playground for trying rules.
