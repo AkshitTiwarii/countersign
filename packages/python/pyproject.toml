@@ -27,7 +27,7 @@ Issues = "https://github.com/AkshitTiwarii/countersign/issues"
 [project.optional-dependencies]
 async = ["httpx>=0.25"]
 openai-agents = ["openai-agents>=0.2"]
-langgraph = ["langgraph>=0.2", "langchain-core>=0.2"]
+langgraph = ["langgraph>=1.2.25", "langchain-core>=0.2"]
 dev = ["pytest>=7"]
 
 [tool.hatch.build.targets.wheel]
