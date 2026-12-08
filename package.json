@@ -1,6 +1,8 @@
 {
   "name": "countersign",
   "private": true,
+  "description": "Countersign: the safety layer for actions your AI agents can't take back.",
+  "license": "Apache-2.0",
   "packageManager": "pnpm@10.26.2",
   "scripts": {
     "test": "pnpm -r --if-present test",
@@ -8,6 +10,7 @@
     "demo": "pnpm --filter refund-demo demo",
     "demo:changesets": "pnpm --filter supplier-invoices-demo demo",
     "countersign": "node packages/server/bin/countersign.mjs",
-    "guard": "node packages/guard/bin/countersign-guard.mjs"
+    "guard": "node packages/guard/bin/countersign-guard.mjs",
+    "lint": "pnpm -r --if-present lint"
   }
 }
